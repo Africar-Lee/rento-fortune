@@ -1,0 +1,88 @@
+# Rento Fortune 部署与运维指南（2核2G 轻量云服务器）
+
+本项目采用**单进程内存态 + 单端口聚合**架构：Node.js (Fastify + Socket.IO) 在单个端口（默认 `3000`）同时提供 WebSocket 联机服务与 `client/dist` 静态资源托管，常驻内存约 70~150MB，无需安装 Redis 或数据库，房间空闲 30 分钟后自动 GC 回收。
+
+---
+
+## 方式一：Docker Compose 一键部署（推荐）
+
+```bash
+# 1. 进入项目根目录并构建启动
+docker compose up -d --build
+
+# 2. 查看运行状态与内存健康检查
+docker compose ps
+curl http://127.0.0.1:3000/healthz
+```
+
+> 若 2核2G 服务器在 `docker build` 阶段内存吃紧，建议临时开启 1GB~2GB Swap，避免 Vite/TypeScript 打包被 OOM Killer 终止。
+
+---
+
+## 方式二：Node.js + PM2 直接部署
+
+环境要求：**Node.js >= 20**（推荐 v22 LTS）、**PM2**（`npm i -g pm2`）。
+
+```bash
+# 1. 安装依赖并构建前后端产物
+npm ci
+npm run build
+
+# 2. 使用 PM2 启动（已内置 --max-old-space-size=512 限制）
+mkdir -p logs
+pm2 start ecosystem.config.cjs
+
+# 3. 设置开机自启并保存进程列表
+pm2 save
+pm2 startup
+```
+
+常用运维命令：
+- 查看状态与内存：`pm2 status` / `pm2 monit`
+- 查看日志：`pm2 logs rento-fortune`
+- 重启服务：`pm2 restart rento-fortune`
+
+> ⚠️ **重要**：由于所有房间状态均保存在 Node.js 进程内存中，PM2 必须保持 `instances: 1`（`fork` 模式），切勿开启 `cluster` 多核多进程模式。
+
+---
+
+## Nginx 反向代理与 HTTPS + WebSocket 配置
+
+在服务器配置 Nginx（监听 `80/443` 端口）反向代理至本机 `127.0.0.1:3000`，确保 `Upgrade` / `Connection` 请求头正确透传以启用 Socket.IO WebSocket 长连接：
+
+```nginx
+server {
+    listen 80;
+    server_name rento.example.com;
+
+    # 若启用 HTTPS，可取消下方注释并使用 Certbot 签发证书
+    # listen 443 ssl http2;
+    # ssl_certificate /etc/letsencrypt/live/rento.example.com/fullchain.pem;
+    # ssl_certificate_key /etc/letsencrypt/live/rento.example.com/privkey.pem;
+
+    # 开启 Gzip 压缩进一步减小首屏传输体积
+    gzip on;
+    gzip_types text/plain text/css application/javascript application/json image/svg+xml;
+    gzip_min_length 1024;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+
+        # WebSocket 协议升级必需头
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # 防止长连接无消息时被 Nginx 60s 默认超时切断
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+    }
+}
+```
+
+配置完成后执行 `nginx -t && systemctl reload nginx` 即可通过域名访问。
