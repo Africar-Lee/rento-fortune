@@ -66,7 +66,7 @@ jobs:
           fi
           BASE="https://cdn.jsdelivr.net/gh/${GITHUB_REPOSITORY}@$(git rev-parse HEAD)/"
           cd "$GITHUB_WORKSPACE"
-          sed -i "s#__RENTO_CDN_BASE__#${BASE}#g" client/dist/index.html
+          sed -i "s#https://cdn-placeholder.rento.invalid/#${BASE}#g" client/dist/index.html
           echo "client files on ${BASE}"
           # Ask jsDelivr for a few files now, so the first player does not wait for it to fetch the commit.
           for f in rento-probe.bin $(grep -o '"entry":"[^"]*"' client/dist/index.html | cut -d'"' -f4); do

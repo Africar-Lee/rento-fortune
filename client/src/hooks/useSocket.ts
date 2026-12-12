@@ -46,6 +46,13 @@ function saveSession(session: SavedSession | null): void {
 /** The server rejects sockets without a valid login with this message (server/src/authRoutes.ts). */
 const AUTH_REQUIRED = 'AUTH_REQUIRED';
 
+/** How long to wait for the server to answer before telling the player; lines can lag for seconds. */
+const REQUEST_TIMEOUT_MS = 15000;
+/** How often to measure the round trip shown in the game. */
+const PING_EVERY_MS = 5000;
+
+type Ack = { ok: boolean; error?: string; roomCode?: string; playerToken?: string };
+
 /**
  * The game connection for a logged-in account. `onAuthLost` runs when the server no longer
  * accepts the login (expired, disabled, password reset): the app goes back to the login screen.
@@ -64,15 +71,20 @@ export function useSocket(token: string, accountId: string, onAuthLost: (reason:
   const [roomList, setRoomList] = useState<RoomListing[]>([]);
   /** Why the server closed the room we were in, until the player dismisses it. */
   const [closedReason, setClosedReason] = useState<string | null>(null);
+  /** Last measured round trip to the server, null while unknown or disconnected. */
+  const [latencyMs, setLatencyMs] = useState<number | null>(null);
 
   useEffect(() => {
     const socket = io({
       auth: { token },
       transports: ['websocket', 'polling'],
+      // Some browsers and networks refuse WebSocket (e.g. Safari with a self-signed certificate):
+      // fall back to HTTP long-polling instead of retrying WebSocket forever.
+      tryAllTransports: true,
       reconnection: true,
       reconnectionAttempts: Infinity,
       reconnectionDelay: 1000,
-      reconnectionDelayMax: 4000,
+      reconnectionDelayMax: 2500,
     });
     socketRef.current = socket;
 
@@ -84,11 +96,13 @@ export function useSocket(token: string, accountId: string, onAuthLost: (reason:
         return;
       }
       setReconnecting(true);
-      socket.emit(
+      socket.timeout(REQUEST_TIMEOUT_MS).emit(
         'room:reconnect',
         { roomCode: saved.roomCode, playerToken: saved.playerToken },
-        (res: { ok: boolean; error?: string }) => {
+        (err: Error | null, res: { ok: boolean; error?: string }) => {
           setReconnecting(false);
+          // No answer in time: keep the session; the room state arrives if it worked.
+          if (err) return;
           if (!res?.ok) {
             saveSession(null);
             setRoomState(null);
@@ -99,26 +113,49 @@ export function useSocket(token: string, accountId: string, onAuthLost: (reason:
       );
     };
 
+    const ping = () => {
+      if (!socket.connected) return;
+      const sentAt = performance.now();
+      socket.timeout(REQUEST_TIMEOUT_MS).emit('net:ping', (err: Error | null) => {
+        setLatencyMs(err ? REQUEST_TIMEOUT_MS : Math.round(performance.now() - sentAt));
+      });
+    };
+    const pingTimer = window.setInterval(ping, PING_EVERY_MS);
+
     socket.on('connect', () => {
       setConnected(true);
       tryReconnect();
+      ping();
     });
 
     socket.on('disconnect', () => {
       setConnected(false);
+      setLatencyMs(null);
     });
 
     socket.on('connect_error', (err: Error) => {
       if (err?.message === AUTH_REQUIRED) {
         socket.disconnect();
         onAuthLostRef.current('登录已失效，请重新登录');
+        return;
       }
+      // A WebSocket that a proxy accepts and then cuts is no error to `tryAllTransports`: every
+      // attempt would wait out the connect timeout and try WebSocket again. After a failure, start
+      // over HTTP long-polling and upgrade to WebSocket only once that works.
+      if (socket.io.opts.transports?.[0] === 'websocket') socket.io.opts.transports = ['polling', 'websocket'];
     });
 
     socket.on('auth:revoked', (payload: { reason?: string }) => {
       socket.disconnect();
       saveSession(null);
       onAuthLostRef.current(payload?.reason ?? '登录已失效，请重新登录');
+    });
+
+    // The server put this connection back in a seat the account holds (see RoomManager.resumeSeat).
+    socket.on('room:resumed', (seat: { roomCode: string; playerToken: string }) => {
+      if (!seat?.roomCode || !seat.playerToken) return;
+      saveSession({ ...seat, accountId });
+      setError(null);
     });
 
     socket.on('rooms:list', (list: RoomListing[]) => {
@@ -162,10 +199,41 @@ export function useSocket(token: string, accountId: string, onAuthLost: (reason:
     });
 
     return () => {
+      window.clearInterval(pingTimer);
       socket.disconnect();
       socketRef.current = null;
     };
   }, [token, accountId]);
+
+  /**
+   * Sends a request and waits for the server's answer. While disconnected nothing is sent (the
+   * socket would otherwise queue it and fire it after reconnecting, into a game that has moved
+   * on); after REQUEST_TIMEOUT_MS without an answer the player is told. Resolves null in both cases.
+   */
+  const request = useCallback((event: string, ...args: unknown[]): Promise<Ack | null> => {
+    const socket = socketRef.current;
+    if (!socket?.connected) {
+      setError('网络断开了，正在重连，这次操作没有发出去');
+      return Promise.resolve(null);
+    }
+    return new Promise((resolve) => {
+      let settled = false;
+      const settle = (res: Ack | null, failure?: string) => {
+        if (settled) return;
+        settled = true;
+        socket.off('disconnect', onDrop);
+        if (failure) setError(failure);
+        resolve(res);
+      };
+      // The answer of a dropped connection never comes: stop waiting at once.
+      const onDrop = () => settle(null, '网络断了，这次操作可能没送到');
+      socket.once('disconnect', onDrop);
+      socket.timeout(REQUEST_TIMEOUT_MS).emit(event, ...args, (err: Error | null, res: Ack) => {
+        if (err) settle(null, '网络太慢：服务器 15 秒没有回应，这次操作可能没送到');
+        else settle(res ?? null);
+      });
+    });
+  }, []);
 
   const clearError = useCallback(() => setError(null), []);
   const clearClosedReason = useCallback(() => setClosedReason(null), []);
@@ -178,58 +246,34 @@ export function useSocket(token: string, accountId: string, onAuthLost: (reason:
       /** A map from the editor ("试玩"); the server validates it and uses it for this room only. */
       customMap?: MapDef;
     }) => {
-      return new Promise<boolean>((resolve) => {
-        socketRef.current?.emit(
-          'room:create',
-          payload,
-          (res: {
-            ok: boolean;
-            roomCode?: string;
-            playerToken?: string;
-            error?: string;
-          }) => {
-            if (res?.ok && res.roomCode && res.playerToken) {
-              saveSession({ roomCode: res.roomCode, playerToken: res.playerToken, accountId });
-              setError(null);
-              setClosedReason(null);
-              resolve(true);
-            } else {
-              setError(res?.error ?? '创建房间失败');
-              resolve(false);
-            }
-          }
-        );
+      return request('room:create', payload).then((res) => {
+        if (res?.ok && res.roomCode && res.playerToken) {
+          saveSession({ roomCode: res.roomCode, playerToken: res.playerToken, accountId });
+          setError(null);
+          setClosedReason(null);
+          return true;
+        }
+        if (res) setError(res.error ?? '创建房间失败');
+        return false;
       });
     },
-    [accountId]
+    [accountId, request]
   );
 
   const joinRoom = useCallback(
     (payload: { roomCode: string; avatarColor: string; avatarIcon: string }) => {
-      return new Promise<boolean>((resolve) => {
-        socketRef.current?.emit(
-          'room:join',
-          payload,
-          (res: {
-            ok: boolean;
-            roomCode?: string;
-            playerToken?: string;
-            error?: string;
-          }) => {
-            if (res?.ok && res.roomCode && res.playerToken) {
-              saveSession({ roomCode: res.roomCode, playerToken: res.playerToken, accountId });
-              setError(null);
-              setClosedReason(null);
-              resolve(true);
-            } else {
-              setError(res?.error ?? '加入房间失败');
-              resolve(false);
-            }
-          }
-        );
+      return request('room:join', payload).then((res) => {
+        if (res?.ok && res.roomCode && res.playerToken) {
+          saveSession({ roomCode: res.roomCode, playerToken: res.playerToken, accountId });
+          setError(null);
+          setClosedReason(null);
+          return true;
+        }
+        if (res) setError(res.error ?? '加入房间失败');
+        return false;
       });
     },
-    [accountId]
+    [accountId, request]
   );
 
   const leaveRoom = useCallback(() => {
@@ -240,58 +284,43 @@ export function useSocket(token: string, accountId: string, onAuthLost: (reason:
     setChats([]);
   }, []);
 
+  const reportFailure = useCallback((res: Ack | null) => {
+    if (res && !res.ok && res.error) setError(res.error);
+  }, []);
+
   const addAI = useCallback(() => {
-    socketRef.current?.emit('room:add_ai', (res: { ok: boolean; error?: string }) => {
-      if (!res?.ok && res?.error) setError(res.error);
-    });
-  }, []);
+    void request('room:add_ai').then(reportFailure);
+  }, [request, reportFailure]);
 
-  const removePlayer = useCallback((playerId: string) => {
-    socketRef.current?.emit(
-      'room:remove_player',
-      { playerId },
-      (res: { ok: boolean; error?: string }) => {
-        if (!res?.ok && res?.error) setError(res.error);
-      }
-    );
-  }, []);
+  const removePlayer = useCallback(
+    (playerId: string) => {
+      void request('room:remove_player', { playerId }).then(reportFailure);
+    },
+    [request, reportFailure]
+  );
 
-  const updateSettings = useCallback((settings: RoomSettingsPatch) => {
-    socketRef.current?.emit(
-      'room:update_settings',
-      settings,
-      (res: { ok: boolean; error?: string }) => {
-        if (!res?.ok && res?.error) setError(res.error);
-      }
-    );
-  }, []);
+  const updateSettings = useCallback(
+    (settings: RoomSettingsPatch) => {
+      void request('room:update_settings', settings).then(reportFailure);
+    },
+    [request, reportFailure]
+  );
 
-  const sendIntent = useCallback((intent: ClientIntent) => {
-    return new Promise<boolean>((resolve) => {
-      socketRef.current?.emit(
-        'game:intent',
-        intent,
-        (res: { ok: boolean; error?: string }) => {
-          if (!res?.ok) {
-            if (res?.error) setError(res.error);
-            resolve(false);
-          } else {
-            resolve(true);
-          }
-        }
-      );
-    });
-  }, []);
+  const sendIntent = useCallback(
+    (intent: ClientIntent) =>
+      request('game:intent', intent).then((res) => {
+        reportFailure(res);
+        return Boolean(res?.ok);
+      }),
+    [request, reportFailure]
+  );
 
-  const sendChat = useCallback((text: string) => {
-    socketRef.current?.emit(
-      'chat:send',
-      { text },
-      (res: { ok: boolean; error?: string }) => {
-        if (!res?.ok && res?.error) setError(res.error);
-      }
-    );
-  }, []);
+  const sendChat = useCallback(
+    (text: string) => {
+      void request('chat:send', { text }).then(reportFailure);
+    },
+    [request, reportFailure]
+  );
 
   /** The room's map, compiled once per map file. Null until `room:map` arrives. */
   const compiled = useMemo<CompiledMap | null>(() => {
@@ -305,6 +334,7 @@ export function useSocket(token: string, accountId: string, onAuthLost: (reason:
 
   return {
     connected,
+    latencyMs,
     reconnecting,
     roomState,
     mapDef,

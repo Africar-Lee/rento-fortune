@@ -261,6 +261,63 @@ describe('room lifecycle', () => {
     }
   });
 
+  it('gives a disconnected player the rest of their turn before the autopilot takes over', () => {
+    vi.useFakeTimers();
+    try {
+      const { mgr } = setup();
+      const host = fakeSocket('s1');
+      const res = mgr.createRoom(host, {});
+      if (!res.ok) throw new Error(res.error);
+      mgr.addAI(host);
+      mgr.handleIntent(host, { type: 'START_GAME' });
+      type Seat = { id: string; token: string; autoPilot: boolean; connected: boolean };
+      const state = () =>
+        (peek(mgr, res.roomCode).state as unknown as { players: Seat[]; currentPlayerIndex: number; settings: { turnTimeoutSec: number } });
+      const me = () => state().players.find((p) => p.id === res.playerId)!;
+      expect(state().players[state().currentPlayerIndex].id).toBe(res.playerId);
+
+      mgr.handleDisconnect(host);
+      vi.advanceTimersByTime(5000);
+      expect(me()).toMatchObject({ connected: false, autoPilot: false });
+      expect(state().players[state().currentPlayerIndex].id).toBe(res.playerId);
+
+      vi.advanceTimersByTime(state().settings.turnTimeoutSec * 1000);
+      expect(me().autoPilot).toBe(true);
+
+      const back = fakeSocket('s2', { id: 'acc-s1', displayName: '玩家s1' });
+      expect(mgr.reconnect(back, { roomCode: res.roomCode, playerToken: me().token }).ok).toBe(true);
+      expect(me()).toMatchObject({ connected: true, autoPilot: false });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('puts a reconnecting account back in its empty seat, but not in one it left or one in use', () => {
+    const { mgr } = setup();
+    const host = fakeSocket('s1');
+    const res = mgr.createRoom(host, {});
+    if (!res.ok) throw new Error(res.error);
+    const sameAccount = (id: string) => fakeSocket(id, { id: 'acc-s1', displayName: '玩家s1' });
+
+    expect(mgr.resumeSeat(sameAccount('s2'))).toBeNull(); // the seat is in use by s1
+    mgr.handleDisconnect(host);
+    expect(mgr.resumeSeat(fakeSocket('s3'))).toBeNull(); // another account
+    const s4 = sameAccount('s4');
+    const s4Events: string[] = [];
+    (s4 as unknown as { emit: (e: string) => void }).emit = (e) => s4Events.push(e);
+    expect(mgr.resumeSeat(s4)).toEqual({ roomCode: res.roomCode, playerToken: res.playerToken });
+    // The client's own reconnect request that follows does not resend everything.
+    expect(mgr.reconnect(s4, { roomCode: res.roomCode, playerToken: res.playerToken }).ok).toBe(true);
+    expect(s4Events.filter((e) => e === 'chat:history')).toHaveLength(1);
+
+    // A friend keeps the game going after the host leaves it on purpose.
+    expect(mgr.joinRoom(fakeSocket('f1'), { roomCode: res.roomCode }).ok).toBe(true);
+    mgr.handleIntent(sameAccount('s4'), { type: 'START_GAME' });
+    mgr.leaveRoom(sameAccount('s4'));
+    expect(mgr.getRoomCount()).toBe(1);
+    expect(mgr.resumeSeat(sameAccount('s5'))).toBeNull(); // left on purpose
+  });
+
   it('closes a waiting room after 5 minutes without a connected human', () => {
     const { mgr, sent } = setup();
     const host = fakeSocket('s1');

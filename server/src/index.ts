@@ -68,7 +68,9 @@ async function bootstrap() {
     transports: ['websocket', 'polling'],
     // Game state updates are a few KB of JSON; compressed they are a fraction of that.
     perMessageDeflate: { threshold: 1024 },
-    pingInterval: 25000,
+    // A heartbeat every 10 s finds a dead connection within 30 s (was 45 s), and a reply may
+    // still take up to 20 s on a laggy line before the connection counts as lost.
+    pingInterval: 10000,
     pingTimeout: 20000,
   });
 
@@ -130,8 +132,14 @@ async function bootstrap() {
   io.on('connection', (socket) => {
     socket.emit('maps:list', maps.summaries());
     socket.emit('rooms:list', roomManager.listRooms());
+    const resumed = roomManager.resumeSeat(socket);
+    if (resumed) socket.emit('room:resumed', resumed);
     socket.on('maps:list', (ack?: (res: unknown) => void) => {
       ack?.(maps.summaries());
+    });
+    // Round-trip probe for the latency shown in the game; answers with the server clock.
+    socket.on('net:ping', (ack?: (serverTime: number) => void) => {
+      if (typeof ack === 'function') ack(Date.now());
     });
     socket.on('rooms:list', (ack?: (res: unknown) => void) => {
       ack?.(roomManager.listRooms());

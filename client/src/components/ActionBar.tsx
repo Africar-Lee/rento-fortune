@@ -11,6 +11,8 @@ interface ActionBarProps {
   map: CompiledMap;
   me: PublicPlayer | undefined;
   onIntent: (intent: ClientIntent) => void;
+  /** An action is on its way to the server: the buttons wait for its answer. */
+  sending?: boolean;
   onOpenProperties: () => void;
   onOpenTrade: () => void;
   hoverOption: number | null;
@@ -50,6 +52,7 @@ export function ActionBar({
   map,
   me,
   onIntent,
+  sending = false,
   onOpenProperties,
   onOpenTrade,
   hoverOption,
@@ -251,7 +254,14 @@ export function ActionBar({
 
   return (
     <div className="flex flex-col gap-3">
-      {body}
+      <div className="relative" aria-busy={sending}>
+        {body}
+        {sending && (
+          <div className="absolute inset-0 grid place-items-center bg-paper/75 text-lg font-black" role="status">
+            发送中…
+          </div>
+        )}
+      </div>
       <div className="grid grid-cols-2 gap-2.5">
         <Btn size="sm" onClick={onOpenProperties}>
           <Building2 className="h-4 w-4" strokeWidth={2.6} />

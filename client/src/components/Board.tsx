@@ -9,6 +9,7 @@ import { TYPE_STYLE, tileNameFontSize, tileSizes } from '../lib/tileStyle';
 import type { GameEvents, StampTone } from '../hooks/useGameEvents';
 import { PlayerToken, TileIcon, TokenGlyph } from './ui';
 import { TileInspector } from './TileInspector';
+import { hopStepMs } from '../lib/gameCues';
 
 
 export const STAMP_BG: Record<StampTone, string> = {
@@ -144,7 +145,7 @@ export function Board({
     }
     animatingRef.current = true;
     let i = 0;
-    const stepMs = clamp(Math.floor(1100 / steps.length), 90, 170);
+    const stepMs = hopStepMs(steps.length);
     const timer = window.setInterval(() => {
       const target = steps[i];
       setDisplayPos((prev) => ({ ...prev, [move.playerId]: target }));

@@ -9,6 +9,7 @@ import { Btn, PlayerToken, TokenGlyph } from './ui';
 import { MiniMap } from './MiniMap';
 import { Title } from './Title';
 import { AccountMenu } from './AccountMenu';
+import { SoundControl } from './SoundControl';
 
 const MAX_PLAYERS = 6;
 
@@ -244,6 +245,7 @@ export function Lobby({
               <MapIcon className="h-5 w-5" strokeWidth={2.6} />
               地图编辑器
             </a>
+            <SoundControl />
             <AccountMenu account={account} onLogout={onLogout} onAccountChange={onAccountChange} />
           </div>
         </header>
@@ -283,7 +285,7 @@ export function Lobby({
                   <div className="flex items-center gap-4">
                     <TokenGlyph color={color} shape={shape} glyph={playerGlyph(account.displayName)} size={56} />
                     <div className="flex flex-1 flex-col gap-2">
-                      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="颜色">
+                      <div className="grid w-max grid-cols-6 gap-1.5" role="radiogroup" aria-label="颜色">
                         {PLAYER_COLORS.map((c) => (
                           <button
                             key={c}
@@ -300,7 +302,7 @@ export function Lobby({
                           />
                         ))}
                       </div>
-                      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="形状">
+                      <div className="grid w-max grid-cols-6 gap-1.5" role="radiogroup" aria-label="形状">
                         {TOKEN_SHAPES.map((sh) => (
                           <button
                             key={sh}
@@ -368,7 +370,14 @@ export function Lobby({
               <h2 className="text-2xl font-black leading-none">房间列表</h2>
               <span className="font-mono text-sm font-bold">{roomList.length} 个公开房间</span>
             </div>
-            {roomList.length === 0 ? (
+            {!connected ? (
+              <div className="grid flex-1 place-items-center p-8 text-center">
+                <div>
+                  <div className="text-xl font-black">还没连上服务器…</div>
+                  <div className="mt-1 text-sm font-bold">连上后这里会列出大家的公开房间。网络慢时要多等一会儿。</div>
+                </div>
+              </div>
+            ) : roomList.length === 0 ? (
               <div className="grid flex-1 place-items-center p-8 text-center">
                 <div>
                   <div className="text-xl font-black">现在没有公开房间</div>

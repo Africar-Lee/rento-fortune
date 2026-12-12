@@ -2,7 +2,7 @@
 //
 // 1. Two sources. The page's script and style tags become an inline loader (asset-loader.js) that
 //    takes them from the game server or from jsDelivr, whichever is faster where the page is
-//    opened. CI publishes dist/assets to the repo's `cdn` branch and replaces __RENTO_CDN_BASE__
+//    opened. CI publishes dist/assets to the repo's `cdn` branch and replaces CDN_PLACEHOLDER
 //    in index.html with that commit's jsDelivr URL. When that does not happen, everything is
 //    served by the game server as before.
 // 2. Compression. Text files get .br and .gz copies, which the server sends to browsers that
@@ -18,7 +18,8 @@ const dist = path.resolve(here, '../dist');
 const assetsDir = path.join(dist, 'assets');
 const indexFile = path.join(dist, 'index.html');
 
-export const CDN_PLACEHOLDER = '__RENTO_CDN_BASE__';
+// A valid URL that is never fetched (.invalid), so the import map accepts it before CI fills it in.
+export const CDN_PLACEHOLDER = 'https://cdn-placeholder.rento.invalid/';
 const PROBE_FILE = 'rento-probe.bin';
 const PROBE_BYTES = 32 * 1024;
 const COMPRESSIBLE = /\.(js|css|svg|json|txt)$/;
@@ -26,7 +27,7 @@ const COMPRESSIBLE = /\.(js|css|svg|json|txt)$/;
 const sri = (file) => 'sha384-' + crypto.createHash('sha384').update(fs.readFileSync(file)).digest('base64');
 
 let html = fs.readFileSync(indexFile, 'utf8');
-if (html.includes('M.cdn.startsWith')) {
+if (html.includes('const M = ')) {
   console.log('[postbuild] index.html already processed');
   process.exit(0);
 }

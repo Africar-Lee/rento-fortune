@@ -7,7 +7,7 @@
 // CI could not publish) everything comes from the game server.
 (() => {
   const SERVER = '/';
-  const CDN = M.cdn.startsWith('__') ? '' : M.cdn;
+  const CDN = M.cdn.includes('.invalid/') ? '' : M.cdn;
   const KEY = 'rento.assetSource';
   const REMEMBER_MS = 12 * 60 * 60 * 1000;
   const PROBE_TIMEOUT_MS = 4000;

@@ -128,6 +128,40 @@ export function Chip({ children, className = '' }: { children: ReactNode; classN
 /* Tokens                                                              */
 /* ------------------------------------------------------------------ */
 
+/** A five-pointed star, slightly fat so a glyph fits inside. */
+const STAR_POINTS = Array.from({ length: 10 }, (_, i) => {
+  const a = ((-90 + i * 36) * Math.PI) / 180;
+  const r = i % 2 === 0 ? 15.6 : 7.4;
+  return `${(16 + r * Math.cos(a)).toFixed(2)},${(17.2 + r * Math.sin(a)).toFixed(2)}`;
+}).join(' ');
+
+/** A four-leaf clover outline: four circles around the centre, traced as one path. */
+const CLOVER_PATH = (() => {
+  const d = 6.5; // petal centre distance from the middle
+  const r = 7.8; // petal radius
+  const t = d * Math.SQRT1_2 + Math.sqrt(r * r - (d * Math.SQRT1_2) ** 2); // where petals meet
+  const at = (deg: number) => {
+    const a = (deg * Math.PI) / 180;
+    return `${(16 + t * Math.cos(a)).toFixed(2)} ${(16 + t * Math.sin(a)).toFixed(2)}`;
+  };
+  let path = `M${at(-45)}`;
+  for (const deg of [45, 135, 225, 315]) path += ` A${r} ${r} 0 0 1 ${at(deg)}`;
+  return `${path} Z`;
+})();
+
+const HEART_PATH =
+  'M16 29.6 C9 24.2 2 18.6 2 11.2 C2 6 5.6 2.4 9.8 2.4 C12.6 2.4 14.8 4 16 6.4 C17.2 4 19.4 2.4 22.2 2.4 C26.4 2.4 30 6 30 11.2 C30 18.6 23 24.2 16 29.6 Z';
+
+/** Where the glyph sits inside each shape, where the default (centre, 16px) does not fit. */
+const GLYPH_FIT: Partial<Record<TokenShape, { y: number; size: number }>> = {
+  diamond: { y: 16.5, size: 13 },
+  triangle: { y: 20.6, size: 12 },
+  star: { y: 17.8, size: 11 },
+  heart: { y: 14.8, size: 13 },
+  cross: { y: 16.5, size: 13 },
+  clover: { y: 16.5, size: 14 },
+};
+
 function shapeElement(shape: TokenShape, fill: string, dx = 0, dy = 0) {
   const t = `translate(${dx} ${dy})`;
   const common = { fill, stroke: INK, strokeWidth: 2.5, strokeLinejoin: 'round' as const, transform: t };
@@ -144,6 +178,16 @@ function shapeElement(shape: TokenShape, fill: string, dx = 0, dy = 0) {
       return <polygon points="2.5,2.5 29.5,2.5 29.5,17 16,30.2 2.5,17" {...common} />;
     case 'octagon':
       return <polygon points="10.5,2.2 21.5,2.2 29.8,10.5 29.8,21.5 21.5,29.8 10.5,29.8 2.2,21.5 2.2,10.5" {...common} />;
+    case 'triangle':
+      return <polygon points="16,1.6 30.6,28.8 1.4,28.8" {...common} />;
+    case 'star':
+      return <polygon points={STAR_POINTS} {...common} />;
+    case 'heart':
+      return <path d={HEART_PATH} {...common} />;
+    case 'cross':
+      return <polygon points="9.5,2 22.5,2 22.5,9.5 30,9.5 30,22.5 22.5,22.5 22.5,30 9.5,30 9.5,22.5 2,22.5 2,9.5 9.5,9.5" {...common} />;
+    case 'clover':
+      return <path d={CLOVER_PATH} {...common} />;
     default:
       return <rect x="2.2" y="2.2" width="27.6" height="27.6" {...common} />;
   }
@@ -168,10 +212,10 @@ export function TokenGlyph({
       {shapeElement(shape, color)}
       <text
         x="16"
-        y="16.5"
+        y={GLYPH_FIT[shape]?.y ?? 16.5}
         textAnchor="middle"
         dominantBaseline="central"
-        fontSize={shape === 'diamond' ? 13 : 16}
+        fontSize={GLYPH_FIT[shape]?.size ?? 16}
         fontWeight={900}
         fill={inkOn(color)}
         style={{ fontFamily: '"PingFang SC","Microsoft YaHei",system-ui,sans-serif' }}

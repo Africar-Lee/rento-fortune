@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, LogOut, Minus, Plus, Scan } from 'lucide-react';
 import type { ChatMessage, ClientIntent, PublicRoomState } from '@rento/shared';
 import type { CompiledMap } from '@rento/shared/map';
@@ -7,6 +7,8 @@ import { managePerms } from '../lib/rules';
 import { describeHouseRules, roomHouseRules } from '../lib/houseRules';
 import { formatMoney } from '../lib/theme';
 import { useGameEvents } from '../hooks/useGameEvents';
+import { useGameSounds } from '../hooks/useGameSounds';
+import { SoundControl } from './SoundControl';
 import { Board, type StageMode, type StagePart } from './Board';
 import { Stage } from './Stage';
 import { PlayerList } from './PlayerPanel';
@@ -23,12 +25,14 @@ interface GameScreenProps {
   map: CompiledMap;
   chats: ChatMessage[];
   connected: boolean;
+  /** Last measured round trip to the server, null while unknown. */
+  latencyMs: number | null;
   sendIntent: (intent: ClientIntent) => Promise<boolean>;
   sendChat: (text: string) => void;
   onLeave: () => void;
 }
 
-export function GameScreen({ state, map, chats, connected, sendIntent, sendChat, onLeave }: GameScreenProps) {
+export function GameScreen({ state, map, chats, connected, latencyMs, sendIntent, sendChat, onLeave }: GameScreenProps) {
   const [propertyOpen, setPropertyOpen] = useState(false);
   const [tradeOpen, setTradeOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
@@ -53,7 +57,23 @@ export function GameScreen({ state, map, chats, connected, sendIntent, sendChat,
   const isMyTurn = Boolean(me && current && me.id === current.id);
   const perms = managePerms(state, me?.id, map);
   const countdownSec = state.turnEndsAt !== null ? Math.max(0, Math.ceil((state.turnEndsAt - now) / 1000)) : null;
-  const intent = useCallback((i: ClientIntent) => void sendIntent(i), [sendIntent]);
+  useGameSounds(state, me?.id, chats, countdownSec, isMyTurn && !me?.autoPilot && state.phase !== 'MOVING');
+  // One action at a time: on a slow line nothing changes for seconds after a click, and a second
+  // click would arrive after the game has moved on (e.g. roll again after doubles).
+  const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
+  const intent = useCallback(
+    (i: ClientIntent) => {
+      if (sendingRef.current) return;
+      sendingRef.current = true;
+      setSending(true);
+      void sendIntent(i).finally(() => {
+        sendingRef.current = false;
+        setSending(false);
+      });
+    },
+    [sendIntent]
+  );
   const onStagePlacement = useCallback((m: StageMode | null) => setStageOnBoard(m), []);
 
   const rollKey = useMemo(() => {
@@ -97,7 +117,7 @@ export function GameScreen({ state, map, chats, connected, sendIntent, sendChat,
             目标身家 {formatMoney(state.settings.goalNetWorth ?? 0)}
           </span>
         )}
-        {!connected && <span className="hazard border-3 border-ink px-2 py-1 text-sm font-black text-ink">断线重连中</span>}
+        <LatencyChip connected={connected} latencyMs={latencyMs} />
         <div className="ml-auto flex gap-2.5">
           <div className="mr-3 hidden md:flex">
             {[
@@ -118,6 +138,7 @@ export function GameScreen({ state, map, chats, connected, sendIntent, sendChat,
               </button>
             ))}
           </div>
+          <SoundControl />
           <button
             type="button"
             onClick={() => setRulesOpen(true)}
@@ -136,6 +157,14 @@ export function GameScreen({ state, map, chats, connected, sendIntent, sendChat,
           </button>
         </div>
       </header>
+      {!connected && (
+        <div role="status" className="hazard mx-6 mb-2 flex shrink-0 flex-wrap items-center gap-2 border-3 border-ink px-3 py-2 shadow-hard-xs">
+          <span className="bg-ink px-2 py-0.5 text-base font-black text-brand-yellow">网络断开，正在重连…</span>
+          <span className="border-2 border-ink bg-white px-2 py-0.5 text-sm font-black text-ink">
+            你的回合倒计时照常走，超时会自动托管；连上后自动接回
+          </span>
+        </div>
+      )}
 
       <div className="flex min-h-0 flex-1 flex-col gap-5 px-4 pb-4 xl:flex-row xl:pl-3 xl:pr-6">
         <main className="relative h-[70vh] min-h-[420px] min-w-0 xl:h-auto xl:flex-1">
@@ -165,6 +194,7 @@ export function GameScreen({ state, map, chats, connected, sendIntent, sendChat,
             map={map}
             me={me}
             onIntent={intent}
+            sending={sending}
             onOpenProperties={() => setPropertyOpen(true)}
             onOpenTrade={() => setTradeOpen(true)}
             hoverOption={hoverOption}
@@ -222,5 +252,21 @@ function RulesModal({ map, state, onClose }: { map: CompiledMap; state: PublicRo
       <div className="mb-1.5 mt-4 text-sm font-black">基本规则</div>
       {list(rows, 'bg-white')}
     </Modal>
+  );
+}
+
+/** Round trip to the server, so a laggy game reads as the network, not as a frozen page. */
+function LatencyChip({ connected, latencyMs }: { connected: boolean; latencyMs: number | null }) {
+  if (!connected) return <span className="whitespace-nowrap border-3 border-ink bg-brand-red px-2 py-1 text-sm font-black text-white">已断线</span>;
+  if (latencyMs === null) return null;
+  const tone = latencyMs < 400 ? 'bg-brand-lime text-ink' : latencyMs < 1500 ? 'bg-brand-yellow text-ink' : 'bg-brand-red text-white';
+  const text = latencyMs < 1000 ? `${latencyMs} ms` : `${(latencyMs / 1000).toFixed(1)} 秒`;
+  return (
+    <span
+      className={`whitespace-nowrap border-3 border-ink px-2 py-1 font-mono text-sm font-bold ${tone}`}
+      title="到服务器来回一次的时间，每 5 秒测一次"
+    >
+      延迟 {text}
+    </span>
   );
 }

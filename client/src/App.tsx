@@ -69,6 +69,7 @@ function LiveApp({
 }) {
   const {
     connected,
+    latencyMs,
     reconnecting,
     roomState,
     compiled,
@@ -145,6 +146,7 @@ function LiveApp({
           map={compiled}
           chats={chats}
           connected={connected}
+          latencyMs={latencyMs}
           sendIntent={sendIntent}
           sendChat={sendChat}
           onLeave={leaveRoom}

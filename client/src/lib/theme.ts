@@ -16,19 +16,24 @@ export const BRAND = {
 } as const;
 
 /**
- * Player colours offered in the lobby. They are deep (lightness 0.10–0.16, white text ≥ 4.9:1)
- * so a lot's owner never looks like its district, whose colour the board draws as a light tint.
- * Keep the first seven in sync with AVATAR_PRESETS in shared/presets.ts.
+ * Player colours offered in the lobby, around the hue wheel (about 30° apart). They are deep
+ * (OKLCH lightness 0.53, white text ≥ 4.9:1) so a lot's owner never looks like its district,
+ * whose colour the board draws as a light tint. Same set as PLAYER_COLORS in shared/presets.ts,
+ * which lists them in the order the server hands them out.
  */
 export const PLAYER_COLORS = [
-  '#D62839', // red
-  '#1F4FD1', // blue
-  '#0F7A45', // green
-  '#6D28D9', // violet
-  '#C2410C', // orange
-  '#BE185D', // magenta
-  '#0E7490', // teal
-  '#8A4B0F', // brown
+  '#C2272D', // red
+  '#AB4B01', // orange
+  '#916100', // amber
+  '#6E7204', // olive
+  '#028321', // green
+  '#067F60', // jade
+  '#017B80', // teal
+  '#00769F', // azure
+  '#2763D7', // blue
+  '#6652D3', // indigo
+  '#973CB1', // purple
+  '#B62877', // rose
 ] as const;
 
 /**
@@ -46,18 +51,39 @@ export function districtTint(hex: string, amount = 0.55): string {
   return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0').toUpperCase()}`;
 }
 
-/** Token shapes, sent to the server as `avatarIcon`. Unknown values (old emoji presets) map to a stable shape. */
-export const TOKEN_SHAPES = ['square', 'circle', 'diamond', 'hexagon', 'octagon', 'pentagon', 'shield'] as const;
+/**
+ * Token shapes, sent to the server as `avatarIcon`. Unknown values (old emoji presets) map to a
+ * stable shape. Same set as TOKEN_SHAPES in shared/presets.ts.
+ */
+export const TOKEN_SHAPES = [
+  'square',
+  'circle',
+  'triangle',
+  'star',
+  'diamond',
+  'heart',
+  'hexagon',
+  'cross',
+  'shield',
+  'clover',
+  'pentagon',
+  'octagon',
+] as const;
 export type TokenShape = (typeof TOKEN_SHAPES)[number];
 
 export const TOKEN_SHAPE_LABELS: Record<TokenShape, string> = {
   square: '方块',
   circle: '圆片',
+  triangle: '三角',
+  star: '星星',
   diamond: '菱形',
+  heart: '爱心',
   hexagon: '六角',
-  octagon: '八角',
-  pentagon: '五角',
+  cross: '十字',
   shield: '盾牌',
+  clover: '四叶草',
+  pentagon: '五边',
+  octagon: '八角',
 };
 
 export function tokenShapeOf(avatarIcon: string | undefined): TokenShape {

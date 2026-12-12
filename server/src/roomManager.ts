@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import type { Server, Socket } from 'socket.io';
 import {
-  AVATAR_PRESETS,
+  PLAYER_COLORS,
+  TOKEN_SHAPES,
   applyIntent,
   chooseAIIntent,
   createInitialRoomState,
@@ -291,6 +292,10 @@ export class RoomManager {
       this.io.sockets.sockets.get(prevSocketId)?.leave(code);
     }
     this.detachSocket(socket);
+    const inGame = room.state.phase !== 'WAITING' && room.state.phase !== 'GAME_OVER';
+    if (inGame && !player.connected) {
+      room.state.logs.push({ id: genId('log'), timestamp: Date.now(), type: 'INFO', message: `${player.name} 重新连上了` });
+    }
     player.connected = true;
     player.autoPilot = false;
     room.leftHumans.delete(player.id);
@@ -318,11 +323,11 @@ export class RoomManager {
     // Shape and colour are both unique per room: land ownership is shown by the owner's colour.
     const usedIcons = new Set(room.state.players.map((p) => p.avatarIcon));
     const usedColors = new Set(room.state.players.map((p) => p.avatarColor.toLowerCase()));
-    const freeIcon = AVATAR_PRESETS.find((a) => !usedIcons.has(a.icon)) ?? AVATAR_PRESETS[0];
-    const freeColor = AVATAR_PRESETS.find((a) => !usedColors.has(a.color.toLowerCase())) ?? freeIcon;
+    const freeIcon = TOKEN_SHAPES.find((s) => !usedIcons.has(s)) ?? TOKEN_SHAPES[0];
+    const freeColor = PLAYER_COLORS.find((c) => !usedColors.has(c.toLowerCase())) ?? PLAYER_COLORS[0];
     return {
-      color: preferredColor && !usedColors.has(preferredColor.toLowerCase()) ? preferredColor : freeColor.color,
-      icon: preferredIcon && !usedIcons.has(preferredIcon) ? preferredIcon : freeIcon.icon,
+      color: preferredColor && !usedColors.has(preferredColor.toLowerCase()) ? preferredColor : freeColor,
+      icon: preferredIcon && !usedIcons.has(preferredIcon) ? preferredIcon : freeIcon,
     };
   }
 
@@ -352,7 +357,7 @@ export class RoomManager {
     const roomCode = this.generateRoomCode();
     const playerId = genId('p');
     const playerToken = genToken();
-    const avatar = AVATAR_PRESETS.find((a) => a.icon === payload.avatarIcon) ?? AVATAR_PRESETS[0];
+    const avatar = { color: PLAYER_COLORS[0], icon: TOKEN_SHAPES[0] };
     const map = customMap ?? this.maps.get(payload.settings?.mapId) ?? this.maps.getDefault();
     const settings = { ...payload.settings };
     delete settings.mapId;
@@ -470,6 +475,27 @@ export class RoomManager {
     return { ok: true, roomCode: code, playerId, playerToken };
   }
 
+  /**
+   * Puts a freshly connected socket back in its seat when its account holds one that nobody is
+   * using: the answer to "create" or "join" was lost when the line dropped, the browser lost its
+   * saved session, or the player came back on another device. Seats the player left, and seats
+   * in use by another tab, are left alone. Returns the seat, so the client can remember it.
+   */
+  resumeSeat(socket: Socket): { roomCode: string; playerToken: string } | null {
+    const account = accountOf(socket);
+    if (!account) return null;
+    for (const room of this.rooms.values()) {
+      for (const [playerId, accountId] of room.accounts) {
+        if (accountId !== account.id || room.sockets.has(playerId) || room.leftHumans.has(playerId)) continue;
+        const player = room.state.players.find((p) => p.id === playerId && !p.isAI);
+        if (!player) continue;
+        this.attachSeat(socket, room, player);
+        return { roomCode: room.state.roomCode, playerToken: player.token };
+      }
+    }
+    return null;
+  }
+
   reconnect(
     socket: Socket,
     payload: { roomCode: string; playerToken: string }
@@ -484,7 +510,8 @@ export class RoomManager {
     if (!player) return { ok: false, error: '重连凭证无效或已被移出房间' };
     if (room.accounts.get(player.id) !== account.id) return { ok: false, error: '这个座位不属于当前账号' };
 
-    this.attachSeat(socket, room, player);
+    // Already put back in this seat when it connected (resumeSeat): don't send the map again.
+    if (room.sockets.get(player.id) !== socket.id) this.attachSeat(socket, room, player);
     return { ok: true, roomCode: code, playerId: player.id };
   }
 
@@ -709,8 +736,15 @@ export class RoomManager {
       const player = room.state.players.find((p) => p.id === info.playerId);
       if (player) {
         player.connected = false;
+        // No autopilot yet: a flaky line drops for a few seconds and comes back. The player's turn
+        // clock keeps running, and when it runs out the usual timeout puts them on autopilot.
         if (room.state.phase !== 'WAITING' && room.state.phase !== 'GAME_OVER') {
-          player.autoPilot = true;
+          room.state.logs.push({
+            id: genId('log'),
+            timestamp: Date.now(),
+            type: 'INFO',
+            message: `${player.name} 断线了，正在重连（倒计时照常走）`,
+          });
         }
         this.broadcastState(room);
         this.scheduleRoomProgression(room);

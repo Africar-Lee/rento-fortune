@@ -233,6 +233,7 @@ function FixtureGame({ name }: { name: string }) {
       map={map}
       chats={[]}
       connected
+      latencyMs={120}
       sendIntent={sendIntent}
       sendChat={() => undefined}
       onLeave={() => undefined}
