@@ -76,7 +76,7 @@ pm2 startup
   docker cp ./accounts-2026-01-01.json rento-fortune:/app/data/accounts.json && docker restart rento-fortune   # 恢复
   ```
   PM2 部署直接复制 `data/accounts.json`。文件里只有密码的 scrypt 哈希和会话 token 的 sha256，没有明文，但仍应当作敏感文件保管。
-- **HTTPS**：没配 HTTPS 时，密码和登录凭证在网络上是明文，同一 Wi‑Fi 或线路上的人能截获。对外开放前，建议按下面的 Nginx 配置加上 HTTPS。
+- **HTTPS**：没配 HTTPS 时，密码和登录凭证在网络上是明文，同一 Wi‑Fi 或线路上的人能截获。最简单的做法是在 3001 端口上用自签证书，步骤见 [deploy/HTTPS-SELF-SIGNED.md](./deploy/HTTPS-SELF-SIGNED.md)。服务器发现 `/opt/rento-certs` 里有证书就自动改走 HTTPS，没有就照旧走 HTTP。
 - 登录有效期 30 天；改密码、管理员重置密码或停用账号会让该账号其他设备上的登录失效。同一 IP 或用户名 10 分钟内输错 8 次会被暂时拦住。
 
 ## 房间

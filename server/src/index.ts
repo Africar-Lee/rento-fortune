@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import Fastify from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { Server } from 'socket.io';
 import type { ClientIntent, RoomSettingsPatch } from '@rento/shared';
@@ -9,6 +9,7 @@ import { MapRegistry, resolveMapsDir } from './maps.js';
 import { RoomManager } from './roomManager.js';
 import { AccountStore, resolveDataDir } from './accounts.js';
 import { registerAuthRoutes, socketAuthMiddleware } from './authRoutes.js';
+import { loadTls } from './tls.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 3000);
@@ -52,7 +53,12 @@ async function bootstrap() {
     console.warn('[accounts] no admin yet: set RENTO_ADMIN_USERNAME and RENTO_ADMIN_PASSWORD, or nobody can approve sign-ups');
   }
 
-  const fastify = Fastify({ logger: false });
+  // HTTPS on the same port when a certificate is installed (TLS_CERT_FILE / TLS_KEY_FILE),
+  // plain HTTP otherwise. The cast keeps one FastifyInstance type for the routes below.
+  const tls = loadTls();
+  const fastify = (
+    tls ? Fastify({ logger: false, https: { key: tls.key, cert: tls.cert } }) : Fastify({ logger: false })
+  ) as unknown as FastifyInstance;
 
   const io = new Server(fastify.server, {
     cors: {
@@ -217,7 +223,8 @@ async function bootstrap() {
 
   await fastify.listen({ port: PORT, host: HOST });
   console.log(
-    `[Rento Fortune] Server listening on http://${HOST}:${PORT} (static: ${clientDist ?? 'dev-mode'})`
+    `[Rento Fortune] Server listening on ${tls ? 'https' : 'http'}://${HOST}:${PORT} (static: ${clientDist ?? 'dev-mode'})` +
+      (tls ? ` with certificate ${tls.certFile}` : '')
   );
 
   const shutdown = async () => {

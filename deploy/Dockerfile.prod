@@ -18,10 +18,11 @@ COPY server/dist ./server/dist
 COPY client/dist ./client/dist
 # Map files are read at startup (server/src/maps.ts looks in /app/maps).
 COPY maps ./maps
+COPY deploy/healthcheck.mjs ./deploy/healthcheck.mjs
 
 EXPOSE 3001
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget -qO- http://127.0.0.1:3001/healthz || exit 1
+  CMD node deploy/healthcheck.mjs
 
 CMD ["node", "--max-old-space-size=384", "server/dist/server/src/index.js"]

@@ -88,7 +88,8 @@ jobs:
             docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml up -d --build --force-recreate
             docker image prune -f >/dev/null 2>&1 || true
             for i in $(seq 1 15); do
-              if curl -fsS http://127.0.0.1:3001/healthz; then
+              # HTTPS once the self-signed certificate is installed (deploy/HTTPS-SELF-SIGNED.md), HTTP before.
+              if curl -fsSk https://127.0.0.1:3001/healthz 2>/dev/null || curl -fsS http://127.0.0.1:3001/healthz 2>/dev/null; then
                 echo
                 exit 0
               fi

@@ -15,9 +15,14 @@ services:
       # From deploy/.env, which CI writes from the repo secrets of the same names.
       - RENTO_ADMIN_USERNAME=${RENTO_ADMIN_USERNAME:-}
       - RENTO_ADMIN_PASSWORD=${RENTO_ADMIN_PASSWORD:-}
+      # HTTPS on 3001 once these exist (made by deploy/make-self-signed-cert.sh); plain HTTP until then.
+      - TLS_CERT_FILE=/app/certs/cert.pem
+      - TLS_KEY_FILE=/app/certs/key.pem
     # Accounts live here, outside the deploy folder that CI rsyncs with --delete.
     volumes:
       - rento-data:/app/data
+      # Outside /opt/rento-fortune, which CI rsyncs with --delete, so deploys keep the certificate.
+      - /opt/rento-certs:/app/certs:ro
     mem_limit: 384m
     logging:
       driver: "json-file"
