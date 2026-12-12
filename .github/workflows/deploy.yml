@@ -33,21 +33,24 @@ jobs:
       - name: Build production bundles
         run: npm run build
 
-      - name: Package slim production bundle
+      - name: Bundle server into one file
+        run: npm run bundle:server
+
+      # The app bundle (server file, client build without fonts, maps) is ~1 MB and goes up on
+      # every deploy. The fonts are ~6 MB and only go up when their content-hashed names change.
+      - name: Package deploy bundles
         run: |
-          rm -rf prod-stage
-          mkdir -p prod-stage/shared prod-stage/server prod-stage/client
-          printf '{"name":"rento-fortune","private":true,"type":"module","workspaces":["shared","server"]}\n' > prod-stage/package.json
-          cp shared/package.json prod-stage/shared/
-          cp -r shared/dist prod-stage/shared/
-          cp server/package.json prod-stage/server/
-          cp -r server/dist prod-stage/server/
+          rm -rf prod-stage prod-fonts
+          mkdir -p prod-stage/server prod-stage/client prod-stage/maps prod-fonts
+          cp server/bundle/index.mjs prod-stage/server/
           cp -r client/dist prod-stage/client/
-          mkdir -p prod-stage/maps
+          mv prod-stage/client/dist/assets/*.woff2 prod-fonts/
           cp maps/*.map.json maps/map.schema.json prod-stage/maps/
           cp -r deploy prod-stage/
-          (cd prod-stage && npm install --omit=dev --ignore-scripts --no-audit --no-fund)
-          tar -czf rento-deploy.tar.gz -C prod-stage .
+          tar -czf rento-app.tar.gz -C prod-stage .
+          tar -czf rento-fonts.tar.gz -C prod-fonts .
+          echo "FONTS_HASH=$(ls prod-fonts | sort | sha256sum | cut -c1-16)" >> "$GITHUB_ENV"
+          ls -lh rento-app.tar.gz rento-fonts.tar.gz
 
       - name: Setup SSH key
         env:
@@ -60,25 +63,41 @@ jobs:
           ssh-keygen -y -f ~/.ssh/deploy_key >/dev/null
           ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
 
-      - name: Upload bundle to server
+      - name: Upload bundles to server
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
         run: |
-          scp -i ~/.ssh/deploy_key rento-deploy.tar.gz "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/rento-deploy.tar.gz"
+          REMOTE_HASH=$(ssh -i ~/.ssh/deploy_key "${DEPLOY_USER}@${DEPLOY_HOST}" 'cat /opt/rento-fortune/fonts/.hash 2>/dev/null || true')
+          scp -i ~/.ssh/deploy_key rento-app.tar.gz "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/rento-app.tar.gz"
+          if [ "$REMOTE_HASH" = "$FONTS_HASH" ]; then
+            echo "Fonts unchanged ($FONTS_HASH), skipping upload"
+            ssh -i ~/.ssh/deploy_key "${DEPLOY_USER}@${DEPLOY_HOST}" 'rm -f /tmp/rento-fonts.tar.gz'
+          else
+            echo "Fonts changed (${REMOTE_HASH:-none} -> $FONTS_HASH), uploading"
+            scp -i ~/.ssh/deploy_key rento-fonts.tar.gz "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/rento-fonts.tar.gz"
+          fi
 
       - name: Deploy & verify container
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
         run: |
-          ssh -i ~/.ssh/deploy_key "${DEPLOY_USER}@${DEPLOY_HOST}" '
+          ssh -i ~/.ssh/deploy_key "${DEPLOY_USER}@${DEPLOY_HOST}" "FONTS_HASH=${FONTS_HASH} bash -s" <<'REMOTE'
             set -e
-            rm -rf /opt/rento-fortune/node_modules /opt/rento-fortune/shared /opt/rento-fortune/server /opt/rento-fortune/client /opt/rento-fortune/maps
             mkdir -p /opt/rento-fortune
-            tar -xzf /tmp/rento-deploy.tar.gz -C /opt/rento-fortune
-            rm -f /tmp/rento-deploy.tar.gz
             cd /opt/rento-fortune
+            if [ -f /tmp/rento-fonts.tar.gz ]; then
+              rm -rf fonts && mkdir -p fonts
+              tar -xzf /tmp/rento-fonts.tar.gz -C fonts
+              echo "$FONTS_HASH" > fonts/.hash
+              rm -f /tmp/rento-fonts.tar.gz
+            fi
+            # The running container keeps its own copy of the files, so clearing them here is safe.
+            rm -rf node_modules shared server client maps deploy package.json
+            tar -xzf /tmp/rento-app.tar.gz -C /opt/rento-fortune
+            rm -f /tmp/rento-app.tar.gz
+            cp fonts/*.woff2 client/dist/assets/
             docker compose -f deploy/docker-compose.prod.yml up -d --build --force-recreate
             docker image prune -f >/dev/null 2>&1 || true
             for i in $(seq 1 15); do
@@ -90,4 +109,4 @@ jobs:
             done
             docker logs --tail 50 rento-fortune || true
             exit 1
-          '
+          REMOTE
