@@ -1,4 +1,4 @@
-# 极简生产镜像：服务端由 GitHub Actions 用 esbuild 打成单文件，不带 node_modules，服务器零网络安装
+# 极简生产镜像：所有构建与精简生产依赖均由 GitHub Actions 打包完成，服务器零网络安装
 FROM node:22-alpine
 WORKDIR /app
 
@@ -6,15 +6,17 @@ ENV NODE_ENV=production
 ENV PORT=3001
 ENV HOST=0.0.0.0
 
-# server/index.mjs is the whole server bundled by esbuild (npm run bundle:server): no node_modules.
+COPY package.json ./
+COPY shared ./shared
 COPY server ./server
 COPY client ./client
 # Map files are read at startup (server/src/maps.ts looks in /app/maps).
 COPY maps ./maps
+COPY node_modules ./node_modules
 
 EXPOSE 3001
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD wget -qO- http://127.0.0.1:3001/healthz || exit 1
 
-CMD ["node", "--max-old-space-size=384", "server/index.mjs"]
+CMD ["node", "--max-old-space-size=384", "server/dist/server/src/index.js"]

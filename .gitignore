@@ -11,4 +11,3 @@ Thumbs.db
 # map:render previews
 maps/*.preview.png
 maps/*.preview.svg
-server/bundle/

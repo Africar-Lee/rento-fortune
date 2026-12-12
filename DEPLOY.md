@@ -46,14 +46,6 @@ pm2 startup
 
 ---
 
-## 方式三：推送 main 自动部署（GitHub Actions）
-
-`.github/workflows/deploy.yml` 在每次推送 main 时测试、打包并部署到服务器的 `/opt/rento-fortune`，端口 3001。
-
-- 服务端用 esbuild 打成单个文件 `server/index.mjs`（`npm run bundle:server`），镜像里没有 node_modules，服务器不用联网装依赖。
-- 每次上传的应用包不到 1 MB：服务端单文件、去掉字体的前端和地图。
-- 中文字体约 6 MB，单独打包，只有字体变了才上传。服务器把它们存在 `/opt/rento-fortune/fonts/`，`.hash` 记录当前版本；删掉这个目录，下次部署就会重新上传。
-
 ## 地图文件
 
 服务启动时读取 `maps/*.map.json`（Docker 镜像里是 `/app/maps`），逐个校验，校验失败的地图会在日志里打印 `[maps] skip ...` 并跳过；一张有效地图都没有时服务不会启动。

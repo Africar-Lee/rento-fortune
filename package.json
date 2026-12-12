@@ -17,13 +17,11 @@
     "start": "node --max-old-space-size=512 server/dist/server/src/index.js",
     "map:check": "tsx tools/map-cli.ts check",
     "map:render": "tsx tools/map-cli.ts render",
-    "map:sim": "tsx --tsconfig tools/tsconfig.json tools/map-sim.ts",
-    "bundle:server": "node tools/bundle-server.mjs"
+    "map:sim": "tsx --tsconfig tools/tsconfig.json tools/map-sim.ts"
   },
   "devDependencies": {
     "@resvg/resvg-js": "^2.6.2",
     "ajv": "^8.20.0",
-    "esbuild": "^0.28.2",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
     "vitest": "^2.1.8"
