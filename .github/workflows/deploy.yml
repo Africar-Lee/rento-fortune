@@ -8,11 +8,12 @@ on:
 
 concurrency:
   group: deploy-rento-production
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   test-build-deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: Checkout repository
@@ -33,21 +34,18 @@ jobs:
       - name: Build production bundles
         run: npm run build
 
-      - name: Package slim production bundle
+      - name: Stage deployment directory
         run: |
           rm -rf prod-stage
-          mkdir -p prod-stage/shared prod-stage/server prod-stage/client
+          mkdir -p prod-stage/shared prod-stage/server prod-stage/client prod-stage/maps
           printf '{"name":"rento-fortune","private":true,"type":"module","workspaces":["shared","server"]}\n' > prod-stage/package.json
           cp shared/package.json prod-stage/shared/
           cp -r shared/dist prod-stage/shared/
           cp server/package.json prod-stage/server/
           cp -r server/dist prod-stage/server/
           cp -r client/dist prod-stage/client/
-          mkdir -p prod-stage/maps
           cp maps/*.map.json maps/map.schema.json prod-stage/maps/
           cp -r deploy prod-stage/
-          (cd prod-stage && npm install --omit=dev --ignore-scripts --no-audit --no-fund)
-          tar -czf rento-deploy.tar.gz -C prod-stage .
 
       - name: Setup SSH key
         env:
@@ -60,24 +58,25 @@ jobs:
           ssh-keygen -y -f ~/.ssh/deploy_key >/dev/null
           ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
 
-      - name: Upload bundle to server
+      - name: Sync bundle to server via checksum rsync
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
         run: |
-          scp -i ~/.ssh/deploy_key rento-deploy.tar.gz "${DEPLOY_USER}@${DEPLOY_HOST}:/tmp/rento-deploy.tar.gz"
+          ssh -i ~/.ssh/deploy_key -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" "mkdir -p /opt/rento-fortune"
+          rsync -rlzc --delete --partial --timeout=90 --stats \
+            -e "ssh -i ~/.ssh/deploy_key -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3" \
+            prod-stage/ "${DEPLOY_USER}@${DEPLOY_HOST}:/opt/rento-fortune/"
 
       - name: Deploy & verify container
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
         run: |
-          ssh -i ~/.ssh/deploy_key "${DEPLOY_USER}@${DEPLOY_HOST}" '
+          ssh -i ~/.ssh/deploy_key -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" '
             set -e
-            rm -rf /opt/rento-fortune/node_modules /opt/rento-fortune/shared /opt/rento-fortune/server /opt/rento-fortune/client /opt/rento-fortune/maps
-            mkdir -p /opt/rento-fortune
-            tar -xzf /tmp/rento-deploy.tar.gz -C /opt/rento-fortune
-            rm -f /tmp/rento-deploy.tar.gz
             cd /opt/rento-fortune
             docker compose -f deploy/docker-compose.prod.yml up -d --build --force-recreate
             docker image prune -f >/dev/null 2>&1 || true

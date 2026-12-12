@@ -1,4 +1,4 @@
-# 极简生产镜像：所有构建与精简生产依赖均由 GitHub Actions 打包完成，服务器零网络安装
+# 轻量生产镜像：仅安装服务端生产依赖（Docker 层缓存），静态资源与地图由 GitHub Actions 增量同步
 FROM node:22-alpine
 WORKDIR /app
 
@@ -7,12 +7,17 @@ ENV PORT=3001
 ENV HOST=0.0.0.0
 
 COPY package.json ./
-COPY shared ./shared
-COPY server ./server
-COPY client ./client
+COPY shared/package.json ./shared/
+COPY server/package.json ./server/
+
+RUN npm install --omit=dev --ignore-scripts --no-audit --no-fund --registry=https://registry.npmmirror.com \
+    && npm cache clean --force
+
+COPY shared/dist ./shared/dist
+COPY server/dist ./server/dist
+COPY client/dist ./client/dist
 # Map files are read at startup (server/src/maps.ts looks in /app/maps).
 COPY maps ./maps
-COPY node_modules ./node_modules
 
 EXPOSE 3001
 
