@@ -1,6 +1,7 @@
 /**
  * Dev-only fixture screens (?fixture=<name>), loaded lazily from App only when import.meta.env.DEV.
- * Names: join, board, path, city, city-path, lobby, auction, trade, gameover, jail, debt, stamps.
+ * Names: join, board, path, city, city-path, lobby, auction, trade, gameover, jail, debt, stamps,
+ * upgrade (revisit house rule: landed on own lot), upgrade-wait (someone else deciding).
  * A few intents are simulated locally so the hop animation and stickers can be checked.
  */
 import { useCallback, useEffect, useState } from 'react';
@@ -22,6 +23,8 @@ import {
   jailState,
   lobbyState,
   tradeState,
+  upgradeState,
+  upgradeWaitState,
 } from './fixtureData';
 
 const SCREENS: Record<string, () => { state: PublicRoomState; map: CompiledMap }> = {
@@ -36,6 +39,8 @@ const SCREENS: Record<string, () => { state: PublicRoomState; map: CompiledMap }
   jail: () => ({ state: jailState(), map: cloudHarbor }),
   debt: () => ({ state: debtState(), map: cloudHarbor }),
   stamps: () => ({ state: cloudHarborState(), map: cloudHarbor }),
+  upgrade: () => ({ state: upgradeState(), map: cloudHarbor }),
+  'upgrade-wait': () => ({ state: upgradeWaitState(), map: cloudHarbor }),
 };
 
 let logN = 1000;
@@ -78,6 +83,23 @@ function simulate(s: PublicRoomState, map: CompiledMap, intent: ClientIntent): P
         players: s.players.map((p) => (p.id === me.id ? { ...p, cash: p.cash - (tile.price ?? 0) } : p)),
         pendingTileIndex: null,
         logs: [...s.logs, newLog('BUY', `${me.name} 买下了 ${tile.name}`)],
+      };
+    }
+    case 'UPGRADE_PROPERTY':
+    case 'SKIP_UPGRADE': {
+      const idx = s.pendingTileIndex;
+      if (idx === null) return s;
+      const tile = map.tiles[idx];
+      const own = s.properties[idx];
+      const build = intent.type === 'UPGRADE_PROPERTY' && own;
+      return {
+        ...s,
+        phase: 'TURN_END',
+        pendingAction: null,
+        pendingTileIndex: null,
+        properties: build ? { ...s.properties, [idx]: { ...own, houses: own.houses + 1 } } : s.properties,
+        players: build ? s.players.map((p) => (p.id === me.id ? { ...p, cash: p.cash - (tile.houseCost ?? 0) } : p)) : s.players,
+        logs: [...s.logs, newLog('BUILD', build ? `${me.name} 在【${tile.name}】加盖了一栋` : `${me.name} 这次不加盖`)],
       };
     }
     case 'ROLL_DICE': {
@@ -167,7 +189,13 @@ function FixtureGame({ name }: { name: string }) {
         onJoinRoom={noop}
         onAddAI={() => undefined}
         onRemovePlayer={() => undefined}
-        onUpdateSettings={(patch) => setScreen((cur) => ({ ...cur, state: { ...cur.state, settings: { ...cur.state.settings, ...patch } } }))}
+        onUpdateSettings={(patch) =>
+          setScreen((cur) => {
+            const { houseRules, ...rest } = patch;
+            const settings = { ...cur.state.settings, ...rest, houseRules: { ...cur.state.settings.houseRules, ...houseRules } };
+            return { ...cur, state: { ...cur.state, settings } };
+          })
+        }
         onStartGame={() => undefined}
         onLeaveRoom={() => undefined}
       />

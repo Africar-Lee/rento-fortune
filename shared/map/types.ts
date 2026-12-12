@@ -38,6 +38,29 @@ export const MAP_TIER_MAX = 8;
 /** 语义 id：小写字母、数字和连字符，以字母或数字开头。 */
 export const MAP_ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 
+/**
+ * 盖房方式：
+ * - set：集齐一个区的全部地产才能盖房（经典规则）
+ * - revisit：停到自己的地产上就能加盖一级
+ * - both：两种都可以
+ */
+export const BUILD_MODES = ['set', 'revisit', 'both'] as const;
+export type BuildMode = (typeof BUILD_MODES)[number];
+
+/** 村规：常见的玩法变体，房主可以在大厅里改。 */
+export interface MapHouseRules {
+  /** set = 集齐全区才能盖房（经典，默认）；revisit = 停到自己的地产上可加盖一级；both = 两种都行。 */
+  buildMode?: BuildMode;
+  /** 停到自己地产上加盖时最高能盖到第几级：1–4 栋房子，5 = 酒店。默认 3。只限制这种加盖方式。 */
+  revisitMaxLevel?: number;
+  /** 房主在监狱里照样收租。默认 true。 */
+  rentInJail?: boolean;
+  /** 正好停在起点上领双倍起点奖励。默认 false。 */
+  doubleStartOnLanding?: boolean;
+  /** 不买地时进入拍卖。默认 true；false = 这块地继续无主。 */
+  auctionOnDecline?: boolean;
+}
+
 export interface MapRules {
   /** 每位玩家的初始现金，默认 1500。 */
   startCash?: number;
@@ -59,7 +82,12 @@ export interface MapRules {
    * 岔路多的地图上破产来得慢，设一个目标能让对局在冲刺中结束。房主可以在大厅里改。
    */
   goalNetWorth?: number;
+  /** 村规，省略的字段用默认值。 */
+  houseRules?: MapHouseRules;
 }
+
+/** Rules with every default filled in, as the engine reads them. */
+export type CompiledRules = Required<Omit<MapRules, 'houseRules'>> & { houseRules: Required<MapHouseRules> };
 
 export interface MapDistrict {
   id: string;
@@ -214,7 +242,7 @@ export interface CompiledMap {
   id: string;
   name: string;
   description: string;
-  rules: Required<MapRules>;
+  rules: CompiledRules;
   districts: CompiledDistrict[];
   tiles: CompiledTile[];
   byId: Record<string, CompiledTile>;

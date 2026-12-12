@@ -38,7 +38,19 @@
         "jailBail": { "type": "integer", "minimum": 0, "description": "保释金，默认 50。" },
         "maxJailTurns": { "type": "integer", "minimum": 1, "maximum": 10, "description": "最多服刑回合数，默认 3。" },
         "rentScale": { "type": "number", "minimum": 0.25, "maximum": 4, "description": "默认租金表的倍数（地产和车站），默认 1。岔路多的大地图上玩家容易绕开别人的地，可调高让每次踩中都有分量；格子上直接写了 rent 的不受影响。" },
-        "goalNetWorth": { "type": "integer", "minimum": 0, "description": "胜利目标：玩家在自己回合结束时净资产（现金 + 地产和房屋的变现价值）达到这个数就立即获胜。不写或 0 表示不设目标；设了必须大于 startCash，常见是起始资金的 2–3 倍。房主可在大厅里改。" }
+        "goalNetWorth": { "type": "integer", "minimum": 0, "description": "胜利目标：玩家在自己回合结束时净资产（现金 + 地产和房屋的变现价值）达到这个数就立即获胜。不写或 0 表示不设目标；设了必须大于 startCash，常见是起始资金的 2–3 倍。房主可在大厅里改。" },
+        "houseRules": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "村规：常见的玩法变体，省略的字段用经典规则。房主可以在大厅里改。",
+          "properties": {
+            "buildMode": { "type": "string", "enum": ["set", "revisit", "both"], "description": "盖房方式：set = 集齐一个区的全部地产才能盖（经典，默认）；revisit = 停到自己的地产上可以加盖一级；both = 两种都行。" },
+            "revisitMaxLevel": { "type": "integer", "minimum": 1, "maximum": 5, "description": "停到自己地产上加盖时最高能盖到第几级：1–4 栋房子，5 = 酒店。默认 3。只限制这种加盖方式。" },
+            "rentInJail": { "type": "boolean", "description": "房主在监狱里照样收租。默认 true。" },
+            "doubleStartOnLanding": { "type": "boolean", "description": "正好停在起点上领双倍起点奖励。默认 false。" },
+            "auctionOnDecline": { "type": "boolean", "description": "不买地时进入拍卖。默认 true；false 表示这块地继续无主。" }
+          }
+        }
       }
     },
     "districts": {

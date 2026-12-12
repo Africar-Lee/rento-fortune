@@ -9,7 +9,7 @@ import type {
   PublicPlayer,
   PublicRoomState,
 } from '@rento/shared';
-import { compileMap, type CompiledMap, type MapDef, type MapTile, type MapRoute } from '@rento/shared/map';
+import { DEFAULT_HOUSE_RULES, compileMap, type CompiledMap, type MapDef, type MapTile, type MapRoute } from '@rento/shared/map';
 import cloudHarborJson from '../../../maps/cloud-harbor.map.json';
 import { BRAND } from '../lib/theme';
 
@@ -229,6 +229,7 @@ export function cloudHarborState(): PublicRoomState {
       freeParkingJackpot: false,
       mapId: 'cloud-harbor',
       turnLimit: 30,
+      houseRules: { ...DEFAULT_HOUSE_RULES },
     },
     logs: [
       log('ROLL', '小鲸 掷出 2 + 3', 95),
@@ -386,4 +387,25 @@ export function debtState(): PublicRoomState {
   s.pendingAction = 'DEBT_SETTLEMENT';
   s.debt = { debtorId: 'p1', creditorId: 'p3', amount: 1100, reason: '钟楼街的酒店租金', postDebtTransition: 'END_TURN' };
   return s;
+}
+
+/** Revisit house rule: 阿南 ended on 渔网巷 (own, 2 houses) and may add one more. */
+export function upgradeState(): PublicRoomState {
+  const m = cloudHarbor;
+  const s = cloudHarborState();
+  const lot = byId(m, 'net-lane');
+  s.settings = { ...s.settings, houseRules: { ...s.settings.houseRules, buildMode: 'revisit', revisitMaxLevel: 4, doubleStartOnLanding: true } };
+  s.players[0] = { ...s.players[0], position: lot };
+  s.phase = 'ACTION_PENDING';
+  s.pendingAction = 'UPGRADE_OR_SKIP';
+  s.pendingTileIndex = lot;
+  s.lastCard = null;
+  s.logs = [...s.logs.slice(0, 5), log('ROLL', '阿南 掷出 2 + 2，停在自己的网仔巷', 2)];
+  return s;
+}
+
+/** The same decision seen by another player. */
+export function upgradeWaitState(): PublicRoomState {
+  const s = upgradeState();
+  return { ...s, youPlayerId: 'p2' };
 }

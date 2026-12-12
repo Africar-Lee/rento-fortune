@@ -1,11 +1,18 @@
+/**
+ * Computer players' policy. Pure and browser-safe: the server drives bots with it and the
+ * map simulator (shared/sim.ts) runs whole games with it, in Node or in a browser worker.
+ */
 import {
   calculateRent,
   hasAnyHousesInDistrict,
   hasAnyMortgagedInDistrict,
   hasDistrictMonopoly,
+  houseRulesOf,
+  lotHasBlockingBuildings,
   redeemCostOf,
-} from '@rento/shared';
-import type { ClientIntent, CompiledMap, CompiledTile, MoveOption, Player, RoomState, TradeDraft } from '@rento/shared';
+} from './engine.js';
+import type { CompiledMap, CompiledTile } from './map/types.js';
+import type { ClientIntent, MoveOption, Player, RoomState, TradeDraft } from './types.js';
 
 /*
  * Tuning knobs. Money amounts scale with the map's starting cash so the AI plays the same way
@@ -15,6 +22,8 @@ import type { ClientIntent, CompiledMap, CompiledTile, MoveOption, Player, RoomS
 const BUY_RESERVE_RATIO = 0.05;
 /** Cash kept back after building, as a share of starting cash. */
 const BUILD_RESERVE_RATIO = 0.08;
+/** Cash kept back after a revisit upgrade, as a share of starting cash. */
+const UPGRADE_RESERVE_RATIO = 0.1;
 /** Cash kept back after redeeming a mortgage, as a share of starting cash. */
 const REDEEM_RESERVE_RATIO = 0.2;
 /** Value bonus for a lot that completes a district. */
@@ -249,6 +258,7 @@ function bestBuildTarget(
     if (own.ownerId !== player.id) continue;
     const tile = map.tiles[Number(idxStr)];
     if (!tile || tile.type !== 'property' || !tile.district || !tile.houseCost) continue;
+    if (houseRulesOf(state, map).buildMode === 'revisit') return null;
     if (!hasDistrictMonopoly(state, map, tile.district, player.id)) continue;
     if (hasAnyMortgagedInDistrict(state, map, tile.district)) continue;
     if (own.houses >= 5) continue;
@@ -287,6 +297,7 @@ function findMortgageToFundHouse(state: RoomState, map: CompiledMap, player: Pla
     const tile = map.tiles[Number(idxStr)];
     if (!tile?.price) continue;
     if (tile.district && (tile.district === targetDistrict || hasDistrictMonopoly(state, map, tile.district, player.id))) continue;
+    if (lotHasBlockingBuildings(state, map, tile.index)) continue;
     const value = Math.floor(tile.price / 2);
     if (player.cash + value < target.cost + keep) continue;
     if (!pick || value < pick.value) pick = { index: tile.index, value };
@@ -309,6 +320,8 @@ function findHouseToSell(state: RoomState, map: CompiledMap, player: Player): nu
     if (own.ownerId !== player.id || own.houses <= 0) continue;
     const tile = map.tiles[Number(idxStr)];
     if (!tile?.district) continue;
+    // A lot built up by revisits (district not a full set) sells freely; a full set sells evenly.
+    if (!hasDistrictMonopoly(state, map, tile.district, player.id)) return tile.index;
     const maxHouses = Math.max(...districtTiles(map, tile.district).map((t) => state.properties[t.index]?.houses ?? 0));
     if (own.houses >= maxHouses) return tile.index;
   }
@@ -322,7 +335,7 @@ function findPropertyToMortgage(state: RoomState, map: CompiledMap, player: Play
     if (own.ownerId !== player.id || own.mortgaged) continue;
     const tile = map.tiles[Number(idxStr)];
     if (!tile) continue;
-    if (tile.district && hasAnyHousesInDistrict(state, map, tile.district)) continue;
+    if (lotHasBlockingBuildings(state, map, tile.index)) continue;
     const inMonopoly = tile.district ? hasDistrictMonopoly(state, map, tile.district, player.id) : false;
     candidates.push({ index: tile.index, rank: (inMonopoly ? 1e6 : 0) + (tile.price ?? 0) });
   }
@@ -397,6 +410,11 @@ export function chooseAIIntent(state: RoomState, map: CompiledMap, playerId: str
       return wantsToBuy(state, map, player, state.pendingTileIndex, player.cash)
         ? { type: 'BUY_PROPERTY' }
         : { type: 'DECLINE_PROPERTY' };
+    }
+
+    if (state.pendingAction === 'UPGRADE_OR_SKIP' && state.pendingTileIndex !== null) {
+      const cost = map.tiles[state.pendingTileIndex]?.houseCost ?? Number.POSITIVE_INFINITY;
+      return player.cash - cost >= reserve(map, UPGRADE_RESERVE_RATIO) ? { type: 'UPGRADE_PROPERTY' } : { type: 'SKIP_UPGRADE' };
     }
 
     if (state.pendingAction === 'DEBT_SETTLEMENT' && state.debt?.debtorId === playerId) {

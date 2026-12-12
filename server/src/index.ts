@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { Server } from 'socket.io';
-import type { ClientIntent, RoomSettings } from '@rento/shared';
+import type { ClientIntent, RoomSettingsPatch } from '@rento/shared';
 import { MapRegistry, resolveMapsDir } from './maps.js';
 import { RoomManager } from './roomManager.js';
 
@@ -56,6 +56,17 @@ async function bootstrap() {
     };
   });
 
+  // Map files for the editor: list, and one map's full definition.
+  fastify.get('/api/maps', async () => maps.summaries());
+  fastify.get<{ Params: { id: string } }>('/api/maps/:id', async (req, reply) => {
+    const m = maps.get(req.params.id);
+    if (!m) {
+      reply.code(404);
+      return { error: '地图不存在' };
+    }
+    return m.def;
+  });
+
   const clientDist = resolveClientDist();
   if (clientDist) {
     await fastify.register(fastifyStatic, {
@@ -66,7 +77,7 @@ async function bootstrap() {
     });
 
     fastify.setNotFoundHandler((req, reply) => {
-      if (req.url.startsWith('/socket.io') || req.url.startsWith('/healthz')) {
+      if (req.url.startsWith('/socket.io') || req.url.startsWith('/healthz') || req.url.startsWith('/api')) {
         reply.code(404).send({ error: 'Not found' });
         return;
       }
@@ -87,10 +98,15 @@ async function bootstrap() {
           name: string;
           avatarColor?: string;
           avatarIcon?: string;
-          settings?: Partial<RoomSettings>;
+          settings?: RoomSettingsPatch;
+          customMap?: unknown;
         },
         ack?: (res: unknown) => void
       ) => {
+        if (!payload || typeof payload !== 'object') {
+          ack?.({ ok: false, error: '参数错误' });
+          return;
+        }
         const res = roomManager.createRoom(socket, payload);
         ack?.(res);
       }
@@ -136,7 +152,7 @@ async function bootstrap() {
 
     socket.on(
       'room:update_settings',
-      (payload: Partial<RoomSettings>, ack?: (res: unknown) => void) => {
+      (payload: RoomSettingsPatch, ack?: (res: unknown) => void) => {
         ack?.(roomManager.updateSettings(socket, payload));
       }
     );

@@ -3,8 +3,10 @@ import type { Server, Socket } from 'socket.io';
 import {
   AVATAR_PRESETS,
   applyIntent,
+  chooseAIIntent,
   createInitialRoomState,
   createPlayer,
+  mergeHouseRules,
   refreshTurnTimer,
   sanitizeRoomState,
   switchRoomMap,
@@ -13,10 +15,10 @@ import type {
   ChatMessage,
   ClientIntent,
   Player,
-  RoomSettings,
+  RoomSettingsPatch,
   RoomState,
 } from '@rento/shared';
-import { chooseAIIntent } from './aiPlayer.js';
+import { loadCustomMap } from './maps.js';
 import type { LoadedMap, MapRegistry } from './maps.js';
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -28,6 +30,8 @@ const MAX_TURN_LIMIT = 200;
 interface ManagedRoom {
   state: RoomState;
   map: LoadedMap;
+  /** A map the host sent when creating the room (editor test play); only this room can use it. */
+  customMap?: LoadedMap;
   chats: ChatMessage[];
   /** playerId -> active socketId */
   sockets: Map<string, string>;
@@ -151,17 +155,26 @@ export class RoomManager {
       name: string;
       avatarColor?: string;
       avatarIcon?: string;
-      settings?: Partial<RoomSettings>;
+      settings?: RoomSettingsPatch;
+      /** A full map definition, validated here; the room plays on it. */
+      customMap?: unknown;
     }
   ): { ok: true; roomCode: string; playerId: string; playerToken: string } | { ok: false; error: string } {
-    const name = payload.name.trim().slice(0, 16);
+    const name = String(payload.name ?? '').trim().slice(0, 16);
     if (!name) return { ok: false, error: '请输入昵称' };
+
+    let customMap: LoadedMap | undefined;
+    if (payload.customMap !== undefined && payload.customMap !== null) {
+      const loaded = loadCustomMap(payload.customMap);
+      if (!loaded.ok) return { ok: false, error: loaded.error };
+      customMap = loaded.map;
+    }
 
     const roomCode = this.generateRoomCode();
     const playerId = genId('p');
     const playerToken = genToken();
     const avatar = AVATAR_PRESETS.find((a) => a.icon === payload.avatarIcon) ?? AVATAR_PRESETS[0];
-    const map = this.maps.get(payload.settings?.mapId) ?? this.maps.getDefault();
+    const map = customMap ?? this.maps.get(payload.settings?.mapId) ?? this.maps.getDefault();
     const settings = { ...payload.settings };
     delete settings.mapId;
     if (typeof settings.turnLimit === 'number') settings.turnLimit = clampTurnLimit(settings.turnLimit);
@@ -188,6 +201,7 @@ export class RoomManager {
     const room: ManagedRoom = {
       state,
       map,
+      customMap,
       chats: [],
       sockets: new Map([[playerId, socket.id]]),
     };
@@ -360,7 +374,7 @@ export class RoomManager {
     return { ok: true };
   }
 
-  updateSettings(socket: Socket, settings: Partial<RoomSettings>): { ok: boolean; error?: string } {
+  updateSettings(socket: Socket, settings: RoomSettingsPatch): { ok: boolean; error?: string } {
     const ctx = this.getContext(socket);
     if (!ctx) return { ok: false, error: '未加入任何房间' };
     const { room, player } = ctx;
@@ -370,7 +384,8 @@ export class RoomManager {
 
     let mapChanged = false;
     if (typeof settings.mapId === 'string' && settings.mapId !== room.map.compiled.id) {
-      const next = this.maps.get(settings.mapId);
+      // The room's own custom map wins over a built-in map with the same id.
+      const next = room.customMap?.compiled.id === settings.mapId ? room.customMap : this.maps.get(settings.mapId);
       if (!next) return { ok: false, error: '地图不存在' };
       switchRoomMap(room.state, next.compiled, room.map.compiled);
       room.map = next;
@@ -415,6 +430,11 @@ export class RoomManager {
       freeParkingJackpot: nextJackpot,
       turnLimit: nextTurnLimit,
       goalNetWorth: nextGoal,
+      // A map switch above already reset these to the new map's house rules.
+      houseRules:
+        settings.houseRules !== undefined
+          ? mergeHouseRules(room.state.settings.houseRules, settings.houseRules)
+          : room.state.settings.houseRules,
     };
 
     for (const p of room.state.players) {
@@ -610,7 +630,7 @@ export class RoomManager {
     const current = state.players[state.currentPlayerIndex];
     if (current && !current.bankrupt && (current.isAI || current.autoPilot)) {
       room.aiTimer = setTimeout(() => {
-        const intent = chooseAIIntent(room.state, room.map.compiled, current.id);
+        const intent = this.autoIntent(room, current.id);
         if (intent) {
           this.executeIntent(room, current.id, intent);
         }
@@ -632,7 +652,7 @@ export class RoomManager {
           message: `${currNow.name} 操作超时，已由系统自动托管`,
         });
         refreshTurnTimer(room.state, Date.now());
-        const intent = chooseAIIntent(room.state, room.map.compiled, currNow.id);
+        const intent = this.autoIntent(room, currNow.id);
         if (intent) {
           this.executeIntent(room, currNow.id, intent);
         } else {
@@ -640,6 +660,19 @@ export class RoomManager {
         }
       }, delay);
     }
+  }
+
+  /**
+   * What a bot or a timed-out / disconnected human does next. Humans on autopilot never spend
+   * money on a revisit upgrade: they skip it.
+   */
+  private autoIntent(room: ManagedRoom, playerId: string): ClientIntent | null {
+    const state = room.state;
+    const player = state.players.find((p) => p.id === playerId);
+    if (player && !player.isAI && state.phase === 'ACTION_PENDING' && state.pendingAction === 'UPGRADE_OR_SKIP') {
+      return { type: 'SKIP_UPGRADE' };
+    }
+    return chooseAIIntent(state, room.map.compiled, playerId);
   }
 
   private detachSocket(socket: Socket): void {

@@ -4,6 +4,7 @@ import type { ChatMessage, ClientIntent, PublicRoomState } from '@rento/shared';
 import type { CompiledMap } from '@rento/shared/map';
 import { computeGeometry } from '../lib/layout';
 import { managePerms } from '../lib/rules';
+import { describeHouseRules, roomHouseRules } from '../lib/houseRules';
 import { formatMoney } from '../lib/theme';
 import { useGameEvents } from '../hooks/useGameEvents';
 import { Board, type StageMode, type StagePart } from './Board';
@@ -50,7 +51,7 @@ export function GameScreen({ state, map, chats, connected, sendIntent, sendChat,
   const me = state.players.find((p) => p.id === state.youPlayerId);
   const current = state.players[state.currentPlayerIndex];
   const isMyTurn = Boolean(me && current && me.id === current.id);
-  const perms = managePerms(state, me?.id);
+  const perms = managePerms(state, me?.id, map);
   const countdownSec = state.turnEndsAt !== null ? Math.max(0, Math.ceil((state.turnEndsAt - now) / 1000)) : null;
   const intent = useCallback((i: ClientIntent) => void sendIntent(i), [sendIntent]);
   const onStagePlacement = useCallback((m: StageMode | null) => setStageOnBoard(m), []);
@@ -184,12 +185,11 @@ export function GameScreen({ state, map, chats, connected, sendIntent, sendChat,
 
 function RulesModal({ map, state, onClose }: { map: CompiledMap; state: PublicRoomState; onClose: () => void }) {
   const r = map.rules;
+  const village = describeHouseRules(roomHouseRules(state, map), { passStartBonus: r.passStartBonus, jackpot: state.settings.freeParkingJackpot });
   const rows: [string, string][] = [
-    ['经过起点', `领 ${formatMoney(r.passStartBonus)}`],
     ['岔路', '掷完骰子能走到不同格子时，自己选落点；不能掉头'],
     ['单行道', '黄色箭头指明方向；没有箭头的路两头都能走'],
     ['收费站', '路过和停下都要交过路费'],
-    ['盖房', '集齐一个街区的全部地产后才能盖，最多 4 栋加 1 座酒店'],
     ['入狱', `最多关 ${r.maxJailTurns} 回合；保释金 ${formatMoney(r.jailBail)}，或掷出豹子出狱`],
     ['豹子', '两颗骰子点数相同，再掷一次；连续三次直接入狱'],
     [
@@ -205,16 +205,22 @@ function RulesModal({ map, state, onClose }: { map: CompiledMap; state: PublicRo
         .join('；'),
     ],
   ];
+  const list = (items: [string, string][], tone: string) => (
+    <dl className="flex flex-col gap-2">
+      {items.map(([k, v]) => (
+        <div key={k} className={`flex gap-3 border-3 border-ink px-3 py-2 ${tone}`}>
+          <dt className="w-20 shrink-0 font-black">{k}</dt>
+          <dd className="text-sm font-bold">{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
   return (
     <Modal title="规则速查" kicker={map.name} onClose={onClose}>
-      <dl className="flex flex-col gap-2">
-        {rows.map(([k, v]) => (
-          <div key={k} className="flex gap-3 border-3 border-ink bg-white px-3 py-2">
-            <dt className="w-20 shrink-0 font-black">{k}</dt>
-            <dd className="text-sm font-bold">{v}</dd>
-          </div>
-        ))}
-      </dl>
+      <div className="mb-1.5 inline-block -rotate-1 bg-ink px-2 py-0.5 text-sm font-black text-brand-yellow">本局村规</div>
+      {list(village, 'bg-brand-yellow')}
+      <div className="mb-1.5 mt-4 text-sm font-black">基本规则</div>
+      {list(rows, 'bg-white')}
     </Modal>
   );
 }

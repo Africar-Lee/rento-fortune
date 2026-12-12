@@ -16,7 +16,7 @@ import type { EngineResult } from './types.js';
 import { compileMap } from './map/compile.js';
 import type { MapDef } from './map/types.js';
 import { validateMap } from './map/validate.js';
-import type { Player, RoomState } from './types.js';
+import type { Player, RoomSettingsPatch, RoomState } from './types.js';
 
 /**
  * Test city: a 5×5 one-way ring (clockwise) with a two-way street across the middle row.
@@ -114,7 +114,7 @@ function act(state: RoomState, actorId: string, intent: Parameters<typeof applyI
   return applyIntent(state, MAP, actorId, intent, { now: () => 3000, rollDice: dice ? () => dice : undefined });
 }
 
-function setupStartedGame(playerCount = 3, settings?: Partial<RoomState['settings']>): RoomState {
+function setupStartedGame(playerCount = 3, settings?: RoomSettingsPatch): RoomState {
   const state = createInitialRoomState('ABCD', base('p1', 'Alice', true), MAP, settings, 1000);
   for (let i = 2; i <= playerCount; i++) {
     state.players.push(createPlayer(MAP, base(`p${i}`, `Player${i}`), state.settings.startingCash));
@@ -471,11 +471,16 @@ describe('rent and districts', () => {
     expect(calculateRent(state, MAP, idx('n1'), 7).amount).toBe(base * 2);
   });
 
-  it('prevents a jailed owner from collecting rent', () => {
+  it('lets a jailed owner collect rent unless the house rule turns it off', () => {
     const state = setupStartedGame(2);
     state.properties[idx('n1')] = { ownerId: 'p2', houses: 0, mortgaged: false };
     player(state, 'p2').inJail = true;
-    const rent = calculateRent(state, MAP, idx('n1'), 7);
+    expect(calculateRent(state, MAP, idx('n1'), 7).amount).toBeGreaterThan(0);
+
+    const strict = setupStartedGame(2, { houseRules: { rentInJail: false } });
+    strict.properties[idx('n1')] = { ownerId: 'p2', houses: 0, mortgaged: false };
+    player(strict, 'p2').inJail = true;
+    const rent = calculateRent(strict, MAP, idx('n1'), 7);
     expect(rent.amount).toBe(0);
     expect(rent.reason).toContain('服刑');
   });

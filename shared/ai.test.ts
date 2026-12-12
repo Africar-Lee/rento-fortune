@@ -1,12 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { applyIntent, createInitialRoomState, createPlayer, validateMap } from '@rento/shared';
-import type { CompiledMap, RoomState } from '@rento/shared';
 import { describe, expect, it } from 'vitest';
-import { chooseAIIntent, evaluateTrade } from './aiPlayer.js';
+import { chooseAIIntent, evaluateTrade } from './ai.js';
+import { applyIntent, createInitialRoomState, createPlayer } from './engine.js';
+import { validateMap } from './map/index.js';
+import type { CompiledMap } from './map/types.js';
+import type { RoomState } from './types.js';
 
-const mapsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../maps');
+const mapsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../maps');
 const MAP: CompiledMap = validateMap(JSON.parse(fs.readFileSync(path.join(mapsDir, 'lantern-city.map.json'), 'utf8')))
   .compiled!;
 const idx = (id: string) => MAP.byId[id].index;

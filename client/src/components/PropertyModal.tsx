@@ -11,6 +11,7 @@ import {
   ownedTileIndices,
   redeemCost,
 } from '../lib/rules';
+import { buildRuleText, roomHouseRules } from '../lib/houseRules';
 import { Btn, Modal } from './ui';
 
 export function PropertyModal({
@@ -29,7 +30,8 @@ export function PropertyModal({
   if (!isOpen) return null;
   const me = state.players.find((p) => p.id === state.youPlayerId);
   if (!me) return null;
-  const perms = managePerms(state, me.id);
+  const perms = managePerms(state, me.id, map);
+  const hr = roomHouseRules(state, map);
   const mine = ownedTileIndices(state, me.id);
 
   // Group by district, in map order; transit and utilities at the end.
@@ -45,6 +47,9 @@ export function PropertyModal({
   return (
     <Modal kicker={`现金 ${formatMoney(me.cash)}`} title="我的地产" width="max-w-2xl" onClose={onClose}>
       {!perms.liquidate && <p className="mb-3 text-sm font-black">轮到你掷骰前或回合结束前才能盖房、抵押。</p>}
+      {hr.buildMode !== 'set' && (
+        <p className="mb-3 border-3 border-ink bg-brand-yellow px-3 py-1.5 text-sm font-black">村规 · {buildRuleText(hr)}。</p>
+      )}
       {mine.length === 0 && <div className="py-8 text-center text-lg font-black">还没有地产。</div>}
       <div className="flex flex-col gap-4">
         {keys.map((key) => {
@@ -70,7 +75,7 @@ export function PropertyModal({
                   const own = state.properties[idx];
                   if (!t || !own) return null;
                   const canBuild =
-                    perms.build && t.type === 'property' && mono && !groupMortgaged && !own.mortgaged && own.houses < 5 && me.cash >= (t.houseCost ?? Infinity);
+                    perms.setBuild && t.type === 'property' && mono && !groupMortgaged && !own.mortgaged && own.houses < 5 && me.cash >= (t.houseCost ?? Infinity);
                   return (
                     <div
                       key={idx}
@@ -86,9 +91,11 @@ export function PropertyModal({
                       <div className="flex flex-wrap gap-1.5">
                         {t.type === 'property' && (
                           <>
-                            <Btn size="sm" tone="lime" disabled={!canBuild} onClick={() => onIntent({ type: 'BUILD_HOUSE', tileIndex: idx })}>
-                              盖 {formatMoney(t.houseCost ?? 0)}
-                            </Btn>
+                            {hr.buildMode !== 'revisit' && (
+                              <Btn size="sm" tone="lime" disabled={!canBuild} onClick={() => onIntent({ type: 'BUILD_HOUSE', tileIndex: idx })}>
+                                盖 {formatMoney(t.houseCost ?? 0)}
+                              </Btn>
+                            )}
                             <Btn size="sm" disabled={!perms.liquidate || own.houses <= 0} onClick={() => onIntent({ type: 'SELL_HOUSE', tileIndex: idx })}>
                               卖房
                             </Btn>

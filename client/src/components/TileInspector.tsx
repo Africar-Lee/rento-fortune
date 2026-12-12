@@ -13,20 +13,10 @@ import {
   type ManagePerms,
 } from '../lib/rules';
 import { Btn, Modal, PlayerToken, TileIcon } from './ui';
+import { TILE_TYPE_LABELS } from '../lib/tileStyle';
+import { levelLabel, roomHouseRules } from '../lib/houseRules';
 
-const TYPE_LABEL: Record<CompiledTile['type'], string> = {
-  property: '地产',
-  transit: '交通站',
-  utility: '公用事业',
-  chance: '机会',
-  fate: '命运',
-  tax: '税务',
-  toll: '收费站',
-  start: '起点',
-  jail: '监狱',
-  go_to_jail: '入狱',
-  rest: '休息区',
-};
+const TYPE_LABEL = TILE_TYPE_LABELS;
 
 const TYPE_HELP: Partial<Record<CompiledTile['type'], string>> = {
   chance: '停在这里抽一张机会卡。',
@@ -66,12 +56,23 @@ export function TileInspector({
   const groupHouses = tile.district ? districtHasHouses(state, map, tile.district) : false;
   const houses = own?.houses ?? 0;
   const canBuild =
-    perms.build && isMine && tile.type === 'property' && mono && !groupMortgaged && !own?.mortgaged && houses < 5 && (me?.cash ?? 0) >= (tile.houseCost ?? Infinity);
+    perms.setBuild && isMine && tile.type === 'property' && mono && !groupMortgaged && !own?.mortgaged && houses < 5 && (me?.cash ?? 0) >= (tile.houseCost ?? Infinity);
   const canSell = perms.liquidate && isMine && houses > 0;
   const canMortgage = perms.liquidate && isMine && !own?.mortgaged && (tile.type !== 'property' || !groupHouses);
   const canRedeem = perms.build && isMine && Boolean(own?.mortgaged) && (me?.cash ?? 0) >= redeemCost(tile);
 
   const send = (intent: ClientIntent) => onIntent(intent);
+  const hr = roomHouseRules(state, map);
+  const buildHint =
+    hr.buildMode === 'set'
+      ? mono
+        ? null
+        : '集齐整个街区才能盖房。'
+      : hr.buildMode === 'revisit'
+      ? `村规：停在这块地上可以加盖一级，最多到 ${levelLabel(hr.revisitMaxLevel)}。`
+      : mono
+      ? null
+      : `还没集齐街区；村规允许停在这块地上加盖一级，最多到 ${levelLabel(hr.revisitMaxLevel)}。`;
 
   return (
     <Modal
@@ -108,7 +109,13 @@ export function TileInspector({
         )}
         {tile.type === 'start' && (
           <p className="text-sm font-bold">
-            经过或停下领取 <span className="font-mono">{formatMoney(map.rules.passStartBonus)}</span>。
+            经过或停下领取 <span className="font-mono">{formatMoney(map.rules.passStartBonus)}</span>
+            {hr.doubleStartOnLanding && (
+              <>
+                ；正好停在这里领双倍 <span className="font-mono">{formatMoney(map.rules.passStartBonus * 2)}</span>
+              </>
+            )}
+            。
           </p>
         )}
 
@@ -143,7 +150,10 @@ export function TileInspector({
                 <PlayerToken player={owner} size={30} />
                 <div>
                   <div className="text-xs font-bold">地主</div>
-                  <div className="font-black">{owner.name}{own?.mortgaged ? '（已抵押）' : ''}</div>
+                  <div className="font-black">
+                    {owner.name}
+                    {own?.mortgaged ? '（已抵押）' : owner.inJail ? (hr.rentInJail ? '（坐牢中，照收租）' : '（坐牢中，不收租）') : ''}
+                  </div>
                 </div>
               </div>
             ) : (
@@ -174,7 +184,7 @@ export function TileInspector({
           <div className="flex flex-col gap-2">
             {!perms.liquidate && <p className="text-xs font-bold">轮到你掷骰前或回合结束前才能盖房、抵押。</p>}
             <div className="grid grid-cols-2 gap-2">
-              {tile.type === 'property' && (
+              {tile.type === 'property' && hr.buildMode !== 'revisit' && (
                 <Btn tone="lime" disabled={!canBuild} onClick={() => send({ type: 'BUILD_HOUSE', tileIndex: tile.index })}>
                   {houses === 4 ? '升级酒店' : '盖房'} {formatMoney(tile.houseCost ?? 0)}
                 </Btn>
@@ -194,7 +204,7 @@ export function TileInspector({
                 </Btn>
               )}
             </div>
-            {tile.type === 'property' && !mono && <p className="text-xs font-bold">集齐整个街区才能盖房。</p>}
+            {tile.type === 'property' && buildHint && <p className="text-xs font-bold">{buildHint}</p>}
           </div>
         )}
       </div>

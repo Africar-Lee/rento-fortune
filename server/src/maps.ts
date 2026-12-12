@@ -6,8 +6,12 @@ import type { CompiledMap, MapDef, MapSummary } from '@rento/shared';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-/** The flagship map; rooms use it unless the host picks another. Override with RENTO_DEFAULT_MAP. */
-export const DEFAULT_MAP_ID = process.env.RENTO_DEFAULT_MAP ?? 'lantern-city';
+/** The beginner map; rooms use it unless the host picks another. Override with RENTO_DEFAULT_MAP. */
+export const DEFAULT_MAP_ID = process.env.RENTO_DEFAULT_MAP ?? 'china-tour';
+
+/** Limits for maps sent by players (from the editor's test play). */
+export const MAX_CUSTOM_MAP_CHARS = 300_000;
+export const MAX_CUSTOM_MAP_TILES = 400;
 
 export interface LoadedMap {
   def: MapDef;
@@ -40,6 +44,35 @@ export function resolveMapsDir(): string | null {
     if (fs.existsSync(dir) && fs.readdirSync(dir).some((f) => f.endsWith('.map.json'))) return dir;
   }
   return null;
+}
+
+/**
+ * Validates a map a player sent (e.g. the editor's test play). The result is not added to the
+ * registry; the room that asked for it keeps it.
+ */
+export function loadCustomMap(input: unknown): { ok: true; map: LoadedMap } | { ok: false; error: string } {
+  let size: number;
+  try {
+    size = JSON.stringify(input)?.length ?? 0;
+  } catch {
+    return { ok: false, error: '地图不是有效的 JSON 对象' };
+  }
+  if (size > MAX_CUSTOM_MAP_CHARS) {
+    return { ok: false, error: `地图文件太大（${size} 字符，上限 ${MAX_CUSTOM_MAP_CHARS}）` };
+  }
+  const tiles = (input as { tiles?: unknown } | null)?.tiles;
+  if (Array.isArray(tiles) && tiles.length > MAX_CUSTOM_MAP_TILES) {
+    return { ok: false, error: `地图格子太多（${tiles.length} 格，上限 ${MAX_CUSTOM_MAP_TILES}）` };
+  }
+  const result = validateMap(input);
+  if (!result.compiled || !result.map) {
+    const first = result.issues.find((i) => i.severity === 'error');
+    return { ok: false, error: `地图有 ${result.errorCount} 个错误，第一个：${first?.message ?? '未知错误'}` };
+  }
+  return {
+    ok: true,
+    map: { def: result.map, compiled: result.compiled, summary: summarizeMap(result.compiled), file: '(custom)' },
+  };
 }
 
 export class MapRegistry {
@@ -91,9 +124,10 @@ export class MapRegistry {
     return this.byId.get(this.defaultId)!;
   }
 
-  /** Summaries with the default map first. */
+  /** Summaries from smallest to largest map, so the beginner map comes first; ties keep the default first. */
   summaries(): MapSummary[] {
-    const all = [...this.byId.values()].map((m) => m.summary);
-    return [...all.filter((s) => s.id === this.defaultId), ...all.filter((s) => s.id !== this.defaultId)];
+    return [...this.byId.values()]
+      .map((m) => m.summary)
+      .sort((a, b) => a.tileCount - b.tileCount || Number(b.id === this.defaultId) - Number(a.id === this.defaultId));
   }
 }

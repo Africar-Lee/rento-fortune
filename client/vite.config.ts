@@ -4,6 +4,8 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+/** Game server the dev proxy talks to. */
+const SERVER = process.env.RENTO_SERVER ?? 'http://localhost:3000';
 
 export default defineConfig({
   plugins: [react()],
@@ -19,11 +21,14 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/socket.io': {
-        target: 'http://localhost:3000',
+        target: SERVER,
         ws: true,
       },
       '/healthz': {
-        target: 'http://localhost:3000',
+        target: SERVER,
+      },
+      '/api': {
+        target: SERVER,
       },
     },
   },

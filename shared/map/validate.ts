@@ -1,6 +1,7 @@
 import { DEFAULT_RULES, RENT_SCALE_MAX, RENT_SCALE_MIN } from './economy.js';
 import { compileMap, routeEdges } from './compile.js';
 import {
+  BUILD_MODES,
   MAP_CARD_EFFECT_KINDS,
   MAP_DECK_TYPES,
   MAP_FORMAT_VERSION,
@@ -24,7 +25,9 @@ import type {
 type Obj = Record<string, unknown>;
 
 const TOP_KEYS = ['$schema', 'formatVersion', 'id', 'name', 'description', 'rules', 'districts', 'tiles', 'routes', 'decks'];
-const RULE_KEYS = ['startCash', 'passStartBonus', 'jailBail', 'maxJailTurns', 'rentScale', 'goalNetWorth'];
+const RULE_KEYS = ['startCash', 'passStartBonus', 'jailBail', 'maxJailTurns', 'rentScale', 'goalNetWorth', 'houseRules'];
+const HOUSE_RULE_KEYS = ['buildMode', 'revisitMaxLevel', 'rentInJail', 'doubleStartOnLanding', 'auctionOnDecline'];
+const BUILD_MODE_LABEL: Record<string, string> = { set: '集齐全区才能盖', revisit: '停到自己地产上加盖', both: '两种都行' };
 const DISTRICT_KEYS = ['id', 'name', 'color', 'tier', 'description'];
 const TILE_KEYS = ['id', 'type', 'name', 'at', 'district', 'tags', 'price', 'houseCost', 'rent', 'fee', 'amount', 'description'];
 const ROUTE_KEYS = ['id', 'name', 'loop', 'twoWay', 'tiles'];
@@ -213,6 +216,39 @@ function tilePath(i: number): string {
   return `tiles[${i}]`;
 }
 
+function validateHouseRules(c: Collector, raw: unknown): void {
+  if (raw === undefined) return;
+  const path = 'rules.houseRules';
+  if (!isObj(raw)) {
+    c.error('WRONG_TYPE', path, '"houseRules" 必须是对象。', '写成 "houseRules": { "buildMode": "both", "revisitMaxLevel": 3 }，或删掉它使用经典规则。');
+    return;
+  }
+  c.unknownKeys(raw, HOUSE_RULE_KEYS, path);
+  const mode = raw.buildMode;
+  if (mode !== undefined && (typeof mode !== 'string' || !(BUILD_MODES as readonly string[]).includes(mode))) {
+    c.error(
+      'UNKNOWN_BUILD_MODE',
+      `${path}.buildMode`,
+      `盖房方式 ${JSON.stringify(mode)} 不存在。`,
+      `可选：${BUILD_MODES.map((m) => `"${m}"（${BUILD_MODE_LABEL[m]}）`).join('、')}。`
+    );
+  }
+  c.int(raw, 'revisitMaxLevel', path, { min: 1, max: 5 });
+  for (const key of ['rentInJail', 'doubleStartOnLanding', 'auctionOnDecline']) {
+    if (raw[key] !== undefined && typeof raw[key] !== 'boolean') {
+      c.error('WRONG_TYPE', `${path}.${key}`, `"${key}" 必须是 true 或 false，现在是 ${JSON.stringify(raw[key])}。`, '写成 true 或 false（不带引号）。');
+    }
+  }
+  if (mode === 'set' && raw.revisitMaxLevel !== undefined) {
+    c.warn(
+      'UNUSED_HOUSE_RULE',
+      `${path}.revisitMaxLevel`,
+      '"buildMode" 是 "set"，停到自己地产上不能加盖，"revisitMaxLevel" 不起作用。',
+      '把 "buildMode" 改成 "revisit" 或 "both"，或删掉 "revisitMaxLevel"。'
+    );
+  }
+}
+
 export function validateMap(input: unknown): MapValidationResult {
   const c = new Collector();
 
@@ -269,6 +305,7 @@ export function validateMap(input: unknown): MapValidationResult {
           `改成 ${RENT_SCALE_MIN} 到 ${RENT_SCALE_MAX} 之间的数字，1 表示标准租金。`
         );
       }
+      validateHouseRules(c, input.rules.houseRules);
       c.int(input.rules, 'goalNetWorth', 'rules', { min: 0 });
       const goal = input.rules.goalNetWorth;
       const startCash = typeof input.rules.startCash === 'number' ? input.rules.startCash : DEFAULT_RULES.startCash;

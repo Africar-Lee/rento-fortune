@@ -1,7 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Bot, Check, Copy, Crown, LogOut, UserPlus, X } from 'lucide-react';
-import type { MapSummary, PublicRoomState, RoomSettings } from '@rento/shared';
-import type { CompiledMap } from '@rento/shared/map';
+import { Bot, Check, Copy, Crown, LogOut, Map as MapIcon, Play, UserPlus, X } from 'lucide-react';
+import type { MapSummary, PublicRoomState, RoomSettingsPatch } from '@rento/shared';
+import type { CompiledMap, MapDef } from '@rento/shared/map';
+import { clearTestMap, loadTestMap } from '../lib/testMap';
+import { BUILD_MODE_LABEL, buildRuleText, houseRulesPatch, levelLabel, roomHouseRules, type HouseRules } from '../lib/houseRules';
 import { PLAYER_COLORS, TOKEN_SHAPES, TOKEN_SHAPE_LABELS, playerGlyph, type TokenShape } from '../lib/theme';
 import { Btn, PlayerToken, TokenGlyph } from './ui';
 import { MiniMap } from './MiniMap';
@@ -19,11 +21,11 @@ interface LobbyProps {
   map: CompiledMap | null;
   mapSummaries: MapSummary[];
   connected: boolean;
-  onCreateRoom: (payload: JoinPayload) => Promise<boolean>;
+  onCreateRoom: (payload: JoinPayload & { customMap?: MapDef }) => Promise<boolean>;
   onJoinRoom: (payload: JoinPayload & { roomCode: string }) => Promise<boolean>;
   onAddAI: () => void;
   onRemovePlayer: (playerId: string) => void;
-  onUpdateSettings: (settings: Partial<RoomSettings>) => void;
+  onUpdateSettings: (settings: RoomSettingsPatch) => void;
   onStartGame: () => void;
   onLeaveRoom: () => void;
 }
@@ -42,6 +44,11 @@ function Title() {
   );
 }
 
+const ON_OFF = [
+  { value: true, label: '开' },
+  { value: false, label: '关' },
+];
+
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">
@@ -51,16 +58,27 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+function RuleRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className="text-sm font-black">{label}</span>
+      <div className="w-[214px] shrink-0">{children}</div>
+    </div>
+  );
+}
+
 function Segmented<T extends string | number | boolean>({
   value,
   options,
   onChange,
   disabled,
+  compact,
 }: {
   value: T;
   options: { value: T; label: string }[];
   onChange: (v: T) => void;
   disabled?: boolean;
+  compact?: boolean;
 }) {
   return (
     <div className="flex flex-wrap border-3 border-ink bg-white" role="radiogroup">
@@ -74,7 +92,9 @@ function Segmented<T extends string | number | boolean>({
             aria-checked={on}
             disabled={disabled}
             onClick={() => onChange(o.value)}
-            className={`min-h-[40px] flex-1 px-2.5 text-sm font-black disabled:cursor-default ${i > 0 ? 'border-l-3 border-ink' : ''} ${
+            className={`flex-1 font-black disabled:cursor-default ${compact ? 'min-h-[34px] whitespace-nowrap px-1 text-[13px]' : 'min-h-[40px] px-2.5 text-sm'} ${
+              i > 0 ? 'border-l-3 border-ink' : ''
+            } ${
               on ? 'bg-ink text-brand-yellow' : disabled ? 'bg-white text-ink/50' : 'bg-white hover:bg-paper'
             }`}
           >
@@ -108,6 +128,10 @@ export function Lobby({
   });
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  // A map handed over from the editor's "试玩" button.
+  const [testMap, setTestMap] = useState<MapDef | null>(() => loadTestMap());
+  // The room's editor map, remembered so the host can switch back to it after trying a built-in map.
+  const [customSummary, setCustomSummary] = useState<MapSummary | null>(null);
 
   useEffect(() => {
     const code = new URLSearchParams(window.location.search).get('room');
@@ -131,6 +155,31 @@ export function Lobby({
     setBusy(false);
   };
 
+  const handleTestPlay = async () => {
+    if (!testMap || busy) return;
+    setBusy(true);
+    const ok = await onCreateRoom({ ...payload(), name: name.trim() || '测试员', customMap: testMap });
+    if (ok) {
+      for (let i = 0; i < 3; i++) onAddAI();
+      clearTestMap();
+      setTestMap(null);
+    }
+    setBusy(false);
+  };
+
+  useEffect(() => {
+    if (!roomState || !map || map.id !== roomState.settings.mapId) return;
+    if (mapSummaries.some((m) => m.id === map.id)) return;
+    setCustomSummary({
+      id: map.id,
+      name: map.name,
+      description: map.description,
+      tileCount: map.tiles.length,
+      districtCount: map.districts.length,
+      junctionCount: map.junctionIds.length,
+    });
+  }, [roomState, map, mapSummaries]);
+
   const handleJoin = async () => {
     if (!name.trim() || roomCodeInput.trim().length < 4 || busy) return;
     setBusy(true);
@@ -145,6 +194,30 @@ export function Lobby({
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-10 px-6 py-12">
         <Title />
+        {testMap && (
+          <div className="flex w-full max-w-md -rotate-1 items-center gap-3 border-4 border-ink bg-brand-yellow p-3 shadow-hard-lg">
+            <div className="min-w-0 flex-1">
+              <div className="font-mono text-[11px] font-bold">来自地图编辑器</div>
+              <div className="truncate text-lg font-black leading-tight">试玩编辑器地图「{testMap.name}」</div>
+              <div className="text-xs font-bold">开一个只有你的房间，自动加 3 个电脑。昵称留空就叫「测试员」。</div>
+            </div>
+            <Btn tone="pink" disabled={!connected || busy} onClick={handleTestPlay} className="shrink-0">
+              <Play className="h-4 w-4" strokeWidth={3} />
+              开房试玩
+            </Btn>
+            <button
+              type="button"
+              aria-label="不试玩了"
+              onClick={() => {
+                clearTestMap();
+                setTestMap(null);
+              }}
+              className="press grid h-8 w-8 shrink-0 place-items-center border-2 border-ink bg-white"
+            >
+              <X className="h-4 w-4" strokeWidth={3} />
+            </button>
+          </div>
+        )}
         <div className="w-full max-w-md border-4 border-ink bg-paper shadow-hard-xl">
           <div className="flex flex-col gap-5 p-6">
             <Field label="昵称">
@@ -220,6 +293,14 @@ export function Lobby({
             </Btn>
           </div>
         </div>
+        <a
+          href="/editor"
+          className="press flex items-center gap-2 border-3 border-ink bg-white px-4 py-2 font-black shadow-hard-sm"
+        >
+          <MapIcon className="h-5 w-5" strokeWidth={2.6} />
+          地图编辑器
+          <span className="text-xs font-bold">自己画图、试玩、让电脑跑模拟</span>
+        </a>
         {!connected && <div className="bg-ink px-3 py-1.5 font-black text-brand-yellow">正在连接服务器</div>}
       </div>
     );
@@ -231,8 +312,12 @@ export function Lobby({
   const me = roomState.players.find((p) => p.id === roomState.youPlayerId);
   const isHost = Boolean(me?.isHost);
   const s = roomState.settings;
-  const set = (patch: Partial<RoomSettings>) => isHost && onUpdateSettings(patch);
-  const selected = mapSummaries.find((m) => m.id === s.mapId);
+  const set = (patch: RoomSettingsPatch) => isHost && onUpdateSettings(patch);
+  const hr = roomHouseRules(roomState, map);
+  const setHr = (patch: Partial<HouseRules>) => set(houseRulesPatch(hr, patch));
+  const custom = customSummary && !mapSummaries.some((m) => m.id === customSummary.id) ? customSummary : null;
+  const mapOptions = custom ? [custom, ...mapSummaries] : mapSummaries;
+  const selected = mapOptions.find((m) => m.id === s.mapId);
 
   const copyInvite = async () => {
     const url = `${window.location.origin}?room=${roomState.roomCode}`;
@@ -309,17 +394,66 @@ export function Lobby({
               空位
             </div>
           ))}
+
+          <div className="mt-3 border-3 border-ink bg-paper px-3.5 pb-3.5 pt-3 shadow-hard-sm">
+            <div className="mb-1 flex items-center gap-2">
+              <span className="inline-block -rotate-2 bg-ink px-2 py-0.5 text-lg font-black leading-tight text-brand-yellow">村规</span>
+              {!isHost && <span className="text-xs font-black">房主定</span>}
+            </div>
+            <p className="mb-2.5 text-xs font-bold leading-snug">{buildRuleText(hr)}。</p>
+            <div className="flex flex-col gap-2">
+              <RuleRow label="盖房方式">
+                <Segmented
+                  compact
+                  value={hr.buildMode}
+                  disabled={!isHost}
+                  onChange={(v) => setHr({ buildMode: v })}
+                  options={(['set', 'revisit', 'both'] as const).map((v) => ({ value: v, label: BUILD_MODE_LABEL[v] }))}
+                />
+              </RuleRow>
+              {hr.buildMode !== 'set' && (
+                <RuleRow label="踩地最多升到">
+                  <Segmented
+                    compact
+                    value={hr.revisitMaxLevel}
+                    disabled={!isHost}
+                    onChange={(v) => setHr({ revisitMaxLevel: v })}
+                    options={[1, 2, 3, 4, 5].map((v) => ({ value: v, label: levelLabel(v) }))}
+                  />
+                </RuleRow>
+              )}
+              <RuleRow label="坐牢照收租">
+                <Segmented compact value={hr.rentInJail} disabled={!isHost} onChange={(v) => setHr({ rentInJail: v })} options={ON_OFF} />
+              </RuleRow>
+              <RuleRow label="正好停起点双倍">
+                <Segmented
+                  compact
+                  value={hr.doubleStartOnLanding}
+                  disabled={!isHost}
+                  onChange={(v) => setHr({ doubleStartOnLanding: v })}
+                  options={ON_OFF}
+                />
+              </RuleRow>
+              <RuleRow label="不买就拍卖">
+                <Segmented compact value={hr.auctionOnDecline} disabled={!isHost} onChange={(v) => setHr({ auctionOnDecline: v })} options={ON_OFF} />
+              </RuleRow>
+              <RuleRow label="税金奖池">
+                <Segmented compact value={s.freeParkingJackpot} disabled={!isHost} onChange={(v) => set({ freeParkingJackpot: v })} options={ON_OFF} />
+              </RuleRow>
+            </div>
+          </div>
         </section>
 
         {/* Settings */}
         <section className="flex flex-col gap-4 border-4 border-ink bg-paper p-5 shadow-hard-xl">
           <Field label="地图">
-            {mapSummaries.length === 0 ? (
+            {mapOptions.length === 0 ? (
               <div className="border-3 border-dashed border-ink bg-white/60 px-3 py-3 font-bold">地图列表加载中</div>
             ) : (
               <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
-                {mapSummaries.map((m) => {
+                {mapOptions.map((m) => {
                   const on = m.id === s.mapId;
+                  const isCustom = m.id === custom?.id;
                   return (
                     <button
                       key={m.id}
@@ -331,7 +465,12 @@ export function Lobby({
                         on ? 'bg-ink text-brand-yellow shadow-hard-sm' : 'bg-white'
                       } ${!isHost && !on ? 'opacity-60' : ''}`}
                     >
-                      <span className="text-lg font-black leading-tight">{m.name}</span>
+                      <span className="flex items-center gap-2 text-lg font-black leading-tight">
+                        {m.name}
+                        {isCustom && (
+                          <span className={`px-1 text-[11px] ${on ? 'bg-brand-yellow text-ink' : 'bg-ink text-brand-yellow'}`}>编辑器</span>
+                        )}
+                      </span>
                       <span className="line-clamp-2 text-xs font-bold opacity-80">{m.description}</span>
                       <span className="mt-1 font-mono text-[11px] font-bold">
                         {m.tileCount} 格 · {m.districtCount} 区 · {m.junctionCount} 岔路
@@ -410,18 +549,8 @@ export function Lobby({
                 ]}
               />
             </Field>
-            <Field label="税金奖池（停休息区拿走）">
-              <Segmented
-                value={s.freeParkingJackpot}
-                disabled={!isHost}
-                onChange={(v) => set({ freeParkingJackpot: v })}
-                options={[
-                  { value: false, label: '关' },
-                  { value: true, label: '开' },
-                ]}
-              />
-            </Field>
           </div>
+
 
           <div className="mt-auto flex items-center justify-end gap-4">
             {!isHost && <span className="font-black">等房主开始</span>}

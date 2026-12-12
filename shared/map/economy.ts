@@ -1,3 +1,6 @@
+import { BUILD_MODES } from './types.js';
+import type { BuildMode, MapHouseRules } from './types.js';
+
 /**
  * Default economy curve. A district's tier (1–8) sets the price,
  * house cost and rent table of its properties. Per-tile overrides in the map file win.
@@ -15,6 +18,38 @@ export const DEFAULT_RULES = {
   rentScale: 1,
   goalNetWorth: 0,
 } as const;
+
+/** House-rule defaults: the classic game. */
+export const DEFAULT_HOUSE_RULES = {
+  buildMode: 'set',
+  revisitMaxLevel: 3,
+  rentInJail: true,
+  doubleStartOnLanding: false,
+  auctionOnDecline: true,
+} as const satisfies Required<MapHouseRules>;
+
+/** Highest building level: 1–4 houses, 5 = hotel. */
+export const MAX_BUILD_LEVEL = 5;
+
+/**
+ * Applies a house-rules patch (from a map file or a lobby request) on top of `base`, keeping
+ * only known keys with valid values; out-of-range levels are clamped.
+ */
+export function mergeHouseRules(base: Required<MapHouseRules>, patch: unknown): Required<MapHouseRules> {
+  const out: Required<MapHouseRules> = { ...base };
+  if (!patch || typeof patch !== 'object') return out;
+  const p = patch as Record<string, unknown>;
+  if (typeof p.buildMode === 'string' && (BUILD_MODES as readonly string[]).includes(p.buildMode)) {
+    out.buildMode = p.buildMode as BuildMode;
+  }
+  if (typeof p.revisitMaxLevel === 'number' && Number.isFinite(p.revisitMaxLevel)) {
+    out.revisitMaxLevel = Math.min(MAX_BUILD_LEVEL, Math.max(1, Math.round(p.revisitMaxLevel)));
+  }
+  if (typeof p.rentInJail === 'boolean') out.rentInJail = p.rentInJail;
+  if (typeof p.doubleStartOnLanding === 'boolean') out.doubleStartOnLanding = p.doubleStartOnLanding;
+  if (typeof p.auctionOnDecline === 'boolean') out.auctionOnDecline = p.auctionOnDecline;
+  return out;
+}
 
 export const RENT_SCALE_MIN = 0.25;
 export const RENT_SCALE_MAX = 4;

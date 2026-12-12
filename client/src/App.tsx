@@ -5,6 +5,10 @@ import { useSocket } from './hooks/useSocket';
 import { Lobby } from './components/Lobby';
 import { GameScreen } from './components/GameScreen';
 
+// The map editor is its own chunk: players who never open /editor never download it.
+const EditorApp = lazy(() => import('./editor/EditorApp'));
+const isEditor = window.location.pathname.startsWith('/editor');
+
 // Dev-only screens rendered from fixtures (?fixture=board). Tree-shaken out of production builds.
 const Fixture = import.meta.env.DEV ? lazy(() => import('./dev/Fixture')) : null;
 const fixtureName = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('fixture') : null;
@@ -108,6 +112,19 @@ function LiveApp() {
 }
 
 export function App() {
+  if (isEditor) {
+    return (
+      <Suspense
+        fallback={
+          <div className="grid min-h-screen place-items-center">
+            <div className="border-3 border-ink bg-white px-5 py-3 text-lg font-black shadow-hard-md">正在打开地图编辑器</div>
+          </div>
+        }
+      >
+        <EditorApp />
+      </Suspense>
+    );
+  }
   if (Fixture && fixtureName) {
     return (
       <Suspense fallback={null}>

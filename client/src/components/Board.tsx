@@ -1,27 +1,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { ClientIntent, PublicPlayer, PublicRoomState } from '@rento/shared';
-import type { CompiledMap, CompiledTile, MapTileType } from '@rento/shared/map';
+import type { CompiledMap, CompiledTile } from '@rento/shared/map';
 import type { BoardGeometry, CellRect } from '../lib/layout';
 import { BRAND, INK, formatMoney, inkOn } from '../lib/theme';
 import { currentRent, districtColor, type ManagePerms } from '../lib/rules';
+import { TYPE_STYLE, tileNameFontSize, tileSizes } from '../lib/tileStyle';
 import type { GameEvents, StampTone } from '../hooks/useGameEvents';
 import { PlayerToken, TileIcon } from './ui';
 import { TileInspector } from './TileInspector';
 
-const TYPE_STYLE: Record<MapTileType, { bg: string; fg: string }> = {
-  property: { bg: '#FFFFFF', fg: INK },
-  transit: { bg: '#FFFFFF', fg: INK },
-  utility: { bg: '#FFFFFF', fg: INK },
-  chance: { bg: BRAND.yellow, fg: INK },
-  fate: { bg: BRAND.pink, fg: INK },
-  tax: { bg: '#FFFFFF', fg: INK },
-  toll: { bg: '#FFFFFF', fg: INK },
-  start: { bg: BRAND.lime, fg: INK },
-  jail: { bg: INK, fg: '#FFFFFF' },
-  go_to_jail: { bg: BRAND.red, fg: INK },
-  rest: { bg: BRAND.teal, fg: INK },
-};
 
 export const STAMP_BG: Record<StampTone, string> = {
   yellow: BRAND.yellow,
@@ -95,7 +83,8 @@ export function Board({
   const cell = Math.round(baseCell * zoom);
   const W = cols * cell;
   const H = rows * cell;
-  const g = Math.max(3, Math.round(cell * 0.055));
+  const sizes = tileSizes(cell);
+  const g = sizes.gap;
   const card = cell - g * 2;
 
   const px = (t: CompiledTile) => ({ left: (t.at[0] - minX) * cell, top: (t.at[1] - minY) * cell });
@@ -225,16 +214,11 @@ export function Board({
   };
 
   /* ---------------- Sizes ---------------- */
-  const nameFs = clamp(Math.round(cell * 0.17), 10, 16);
-  const subFs = clamp(Math.round(cell * 0.135), 9, 13);
-  const bandH = clamp(Math.round(cell * 0.18), 8, 17);
-  const iconSize = clamp(Math.round(cell * 0.28), 14, 26);
+  const { nameFs, subFs, bandH, iconSize, road, arrow } = sizes;
   const tokenSize = clamp(Math.round(cell * 0.66), 28, 66);
   const houseBadge = clamp(Math.round(cell * 0.32), 16, 30);
   const ownerBarH = clamp(Math.round(cell * 0.27), 14, 26);
   const youFs = clamp(Math.round(cell * 0.19), 11, 15);
-  const road = clamp(Math.round(cell * 0.22), 8, 22);
-  const arrow = clamp(Math.round(cell * 0.17), 9, 18);
 
   return (
     <div className="relative h-full w-full">
@@ -348,7 +332,7 @@ export function Board({
                       ) : null}
                       <span
                         className="line-clamp-2 font-black leading-[1.05]"
-                        style={{ fontSize: Math.max(9, Math.min(nameFs, Math.floor((card - 9) / Math.min(4, Array.from(t.name).length)))) }}
+                        style={{ fontSize: tileNameFontSize(card, t.name, nameFs) }}
                       >
                         {t.name}
                       </span>

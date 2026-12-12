@@ -1,5 +1,6 @@
-import type { CompiledMap, CompiledTile, MapCard, MapDeckType } from './map/types.js';
+import type { CompiledMap, CompiledTile, MapCard, MapDeckType, MapHouseRules } from './map/types.js';
 import { MAP_DECK_TYPES } from './map/types.js';
+import { DEFAULT_HOUSE_RULES, MAX_BUILD_LEVEL, mergeHouseRules } from './map/economy.js';
 import type {
   ClientIntent,
   DebtContext,
@@ -9,6 +10,7 @@ import type {
   Player,
   PublicRoomState,
   RoomSettings,
+  RoomSettingsPatch,
   RoomState,
   TradeDraft,
 } from './types.js';
@@ -34,17 +36,35 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   mapId: '',
   turnLimit: DEFAULT_TURN_LIMIT,
   goalNetWorth: 0,
+  houseRules: { ...DEFAULT_HOUSE_RULES },
 };
 
-/** Settings for a new room on `map`: the map's starting cash and goal, then any overrides. */
-export function defaultSettingsForMap(map: CompiledMap, overrides?: Partial<RoomSettings>): RoomSettings {
+/**
+ * Settings for a new room on `map`: the map's starting cash, goal and house rules, then any
+ * overrides (house rules as a patch, validated and clamped).
+ */
+export function defaultSettingsForMap(map: CompiledMap, overrides?: RoomSettingsPatch): RoomSettings {
+  const { houseRules: housePatch, ...rest } = overrides ?? {};
   return {
     ...DEFAULT_SETTINGS,
     startingCash: map.rules.startCash,
     goalNetWorth: map.rules.goalNetWorth ?? 0,
-    ...overrides,
+    ...rest,
+    houseRules: mergeHouseRules(map.rules.houseRules, housePatch),
     mapId: map.id,
   };
+}
+
+/** The house rules in force: the room's, else the map's (states built before house rules). */
+export function houseRulesOf(state: { settings?: RoomSettings }, map: CompiledMap): Required<MapHouseRules> {
+  return state.settings?.houseRules ?? map.rules.houseRules;
+}
+
+/** Highest level a revisit upgrade may reach, or 0 when revisit upgrades are off. */
+export function revisitCap(state: { settings?: RoomSettings }, map: CompiledMap): number {
+  const rules = houseRulesOf(state, map);
+  if (rules.buildMode === 'set') return 0;
+  return Math.min(MAX_BUILD_LEVEL, rules.revisitMaxLevel);
 }
 
 function defaultRollDice(): [number, number] {
@@ -312,7 +332,7 @@ export function createInitialRoomState(
   roomCode: string,
   hostPlayer: NewPlayerBase,
   map: CompiledMap,
-  settings?: Partial<RoomSettings>,
+  settings?: RoomSettingsPatch,
   now: number = Date.now()
 ): RoomState {
   const mergedSettings = defaultSettingsForMap(map, settings);
@@ -364,6 +384,7 @@ export function switchRoomMap(state: RoomState, map: CompiledMap, previous: Comp
   state.settings.mapId = map.id;
   if (usedMapCash) state.settings.startingCash = map.rules.startCash;
   if (usedMapGoal) state.settings.goalNetWorth = map.rules.goalNetWorth ?? 0;
+  state.settings.houseRules = { ...map.rules.houseRules };
   state.decks = deckIds(map);
   state.properties = {};
   for (const p of state.players) {
@@ -447,6 +468,24 @@ export function hasAnyHousesInDistrict(
   return districtTileIndices(map, districtId).some((idx) => (state.properties[idx]?.houses ?? 0) > 0);
 }
 
+/**
+ * Buildings that stop a lot from being mortgaged or traded: its own houses, or, when its owner
+ * holds the whole district, houses anywhere in the district (the classic rule). Houses that
+ * other players built on their own lots under a revisit house rule do not block it.
+ */
+export function lotHasBlockingBuildings(
+  state: Pick<RoomState, 'properties'>,
+  map: CompiledMap,
+  tileIndex: number
+): boolean {
+  const own = state.properties[tileIndex];
+  if (!own) return false;
+  if (own.houses > 0) return true;
+  const district = map.tiles[tileIndex]?.district;
+  if (!district) return false;
+  return hasDistrictMonopoly(state, map, district, own.ownerId) && hasAnyHousesInDistrict(state, map, district);
+}
+
 /** Cash the player could raise by selling every house and mortgaging every lot. */
 export function getPropertyMaxLiquidationValue(
   state: Pick<RoomState, 'properties'>,
@@ -498,7 +537,7 @@ export function redeemCostOf(tile: CompiledTile): number {
 }
 
 export function calculateRent(
-  state: Pick<RoomState, 'properties' | 'players'>,
+  state: Pick<RoomState, 'properties' | 'players'> & { settings?: RoomSettings },
   map: CompiledMap,
   tileIndex: number,
   diceTotal: number,
@@ -510,7 +549,9 @@ export function calculateRent(
 
   const owner = state.players.find((p) => p.id === own.ownerId);
   if (!owner || owner.bankrupt) return { amount: 0 };
-  if (owner.inJail) return { amount: 0, reason: `房主 ${owner.name} 正在服刑，免收租金` };
+  if (owner.inJail && !houseRulesOf(state, map).rentInJail) {
+    return { amount: 0, reason: `房主 ${owner.name} 正在服刑，免收租金` };
+  }
 
   const tile = map.tiles[tileIndex];
   if (!tile || !tile.rent) return { amount: 0 };
@@ -638,8 +679,16 @@ function walkPath(
   }
 
   if (passedStart) {
-    player.cash += map.rules.passStartBonus;
-    addLog(state, 'INFO', `${player.name} 经过${map.byId[map.startId]?.name ?? '起点'}，领取 $${map.rules.passStartBonus}`, now);
+    const startName = map.byId[map.startId]?.name ?? '起点';
+    const exact = path.length > 0 && path[path.length - 1] === start && houseRulesOf(state, map).doubleStartOnLanding;
+    const bonus = map.rules.passStartBonus * (exact ? 2 : 1);
+    player.cash += bonus;
+    addLog(
+      state,
+      'INFO',
+      exact ? `${player.name} 正好停在${startName}，领取双倍奖励 $${bonus}` : `${player.name} 经过${startName}，领取 $${bonus}`,
+      now
+    );
   }
 
   state.moveSeq += 1;
@@ -999,7 +1048,15 @@ function resolveLandingTile(
         state.pendingTileIndex = tile.index;
         addLog(state, 'INFO', `${player.name} 到达无主地产【${tile.name}】（售价 $${tile.price}）`, now);
       } else if (own.ownerId === player.id) {
-        state.phase = 'TURN_END';
+        const cap = revisitCap(state, map);
+        if (tile.type === 'property' && tile.houseCost && !own.mortgaged && own.houses < cap) {
+          state.phase = 'ACTION_PENDING';
+          state.pendingAction = 'UPGRADE_OR_SKIP';
+          state.pendingTileIndex = tile.index;
+          addLog(state, 'INFO', `${player.name} 回到自己的【${tile.name}】，可以加盖一级（$${tile.houseCost}）`, now);
+        } else {
+          state.phase = 'TURN_END';
+        }
       } else {
         const rentInfo = calculateRent(state, map, tile.index, diceTotal, modifiers);
         if (rentInfo.amount <= 0) {
@@ -1118,8 +1175,10 @@ function validateTradeDraft(state: RoomState, map: CompiledMap, proposer: Player
       const own = state.properties[idx];
       if (!own || own.ownerId !== ownerId) return missing;
       const tile = map.tiles[idx];
-      if (tile?.district && hasAnyHousesInDistrict(state, map, tile.district)) {
-        return `【${tile.name}】所在的区仍有建筑，需先拆除房屋后再交易`;
+      if (tile && lotHasBlockingBuildings(state, map, idx)) {
+        return own.houses > 0
+          ? `【${tile.name}】上还有建筑，需先拆除房屋后再交易`
+          : `【${tile.name}】所在的区仍有建筑，需先拆除房屋后再交易`;
       }
     }
     return null;
@@ -1379,7 +1438,9 @@ export function applyIntent(
       if (!tile) return fail('目标地产无效');
       const price = tile.price ?? 0;
       if (state.properties[tile.index]) return fail('该地产已有归属');
-      if (actor.cash < price) return fail('现金不足以直接购买，请选择拍卖');
+      if (actor.cash < price) {
+        return fail(houseRulesOf(state, map).auctionOnDecline ? '现金不足以直接购买，请选择拍卖' : '现金不足，只能放弃购买');
+      }
 
       actor.cash -= price;
       state.properties[tile.index] = { ownerId: actor.id, houses: 0, mortgaged: false };
@@ -1398,7 +1459,50 @@ export function applyIntent(
       if (actor.id !== current.id) return fail('当前不是你的回合');
       if (state.pendingTileIndex === null) return fail('目标地产无效');
 
+      if (!houseRulesOf(state, map).auctionOnDecline) {
+        const tile = tileOf(state.pendingTileIndex);
+        state.pendingAction = null;
+        state.pendingTileIndex = null;
+        state.phase = 'TURN_END';
+        addLog(state, 'INFO', `${actor.name} 放弃购买【${tile?.name ?? '地产'}】，这块地继续无主`, now);
+        refreshTurnTimer(state, now);
+        return succeed();
+      }
       startAuction(state, map, state.pendingTileIndex, actor.id, now);
+      return succeed();
+    }
+
+    case 'UPGRADE_PROPERTY': {
+      if (state.phase !== 'ACTION_PENDING' || state.pendingAction !== 'UPGRADE_OR_SKIP') return fail('当前没有可加盖的地产');
+      if (actor.id !== current.id) return fail('当前不是你的回合');
+      if (state.pendingTileIndex === null) return fail('目标地产无效');
+      const tile = tileOf(state.pendingTileIndex);
+      if (!tile || tile.type !== 'property' || !tile.houseCost) return fail('该格子不能加盖');
+      const own = state.properties[tile.index];
+      if (!own || own.ownerId !== actor.id) return fail('你不是该地产的拥有者');
+      if (own.mortgaged) return fail('已抵押的地产不能加盖');
+      const cap = revisitCap(state, map);
+      if (own.houses >= cap) return fail(`停留加盖最多到第 ${cap} 级`);
+      if (actor.cash < tile.houseCost) return fail(`现金不足，加盖需要 $${tile.houseCost}`);
+
+      actor.cash -= tile.houseCost;
+      own.houses += 1;
+      state.pendingAction = null;
+      state.pendingTileIndex = null;
+      state.phase = 'TURN_END';
+      const label = own.houses === MAX_BUILD_LEVEL ? '酒店' : `第 ${own.houses} 栋房屋`;
+      addLog(state, 'BUILD', `${actor.name} 花费 $${tile.houseCost} 在【${tile.name}】加盖了${label}`, now);
+      refreshTurnTimer(state, now);
+      return succeed();
+    }
+
+    case 'SKIP_UPGRADE': {
+      if (state.phase !== 'ACTION_PENDING' || state.pendingAction !== 'UPGRADE_OR_SKIP') return fail('当前没有可加盖的地产');
+      if (actor.id !== current.id) return fail('当前不是你的回合');
+      state.pendingAction = null;
+      state.pendingTileIndex = null;
+      state.phase = 'TURN_END';
+      refreshTurnTimer(state, now);
       return succeed();
     }
 
@@ -1487,6 +1591,7 @@ export function applyIntent(
       if (state.phase !== 'ROLLING' && state.phase !== 'TURN_END') return fail('当前阶段不能建造房屋');
       const tile = tileOf(intent.tileIndex);
       if (!tile || tile.type !== 'property' || !tile.district || !tile.houseCost) return fail('该格子不能建造房屋');
+      if (houseRulesOf(state, map).buildMode === 'revisit') return fail('本局村规：只能在停到自己的地产时加盖');
       const own = state.properties[tile.index];
       if (!own || own.ownerId !== actor.id) return fail('你不是该地产的拥有者');
       if (!hasDistrictMonopoly(state, map, tile.district, actor.id)) return fail('需集齐该区全部地产才能建房');
@@ -1512,8 +1617,11 @@ export function applyIntent(
       if (!own || own.ownerId !== actor.id) return fail('你不是该地产的拥有者');
       if (own.houses <= 0) return fail('该地产当前没有房屋');
 
-      const groupHouses = districtTileIndices(map, tile.district).map((idx) => state.properties[idx]?.houses ?? 0);
-      if (own.houses < Math.max(...groupHouses)) return fail('必须均匀拆除房屋，请先拆除该区房屋最多的地块');
+      // Even selling applies to a full set; a lot built up by revisits sells one level at a time.
+      if (hasDistrictMonopoly(state, map, tile.district, actor.id)) {
+        const groupHouses = districtTileIndices(map, tile.district).map((idx) => state.properties[idx]?.houses ?? 0);
+        if (own.houses < Math.max(...groupHouses)) return fail('必须均匀拆除房屋，请先拆除该区房屋最多的地块');
+      }
 
       const refund = Math.floor(tile.houseCost / 2);
       own.houses -= 1;
@@ -1529,7 +1637,8 @@ export function applyIntent(
       const own = state.properties[tile.index];
       if (!own || own.ownerId !== actor.id) return fail('你不是该地产的拥有者');
       if (own.mortgaged) return fail('该地产已处于抵押状态');
-      if (tile.district && hasAnyHousesInDistrict(state, map, tile.district)) return fail('抵押前必须先清空该区的所有房屋');
+      if (own.houses > 0) return fail('抵押前必须先拆除这块地上的房屋');
+      if (lotHasBlockingBuildings(state, map, tile.index)) return fail('抵押前必须先清空该区的所有房屋');
 
       const value = mortgageValueOf(tile);
       own.mortgaged = true;

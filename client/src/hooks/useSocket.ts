@@ -6,6 +6,7 @@ import type {
   MapSummary,
   PublicRoomState,
   RoomSettings,
+  RoomSettingsPatch,
 } from '@rento/shared';
 import { compileMap, type CompiledMap, type MapDef } from '@rento/shared/map';
 
@@ -131,6 +132,8 @@ export function useSocket() {
       avatarColor: string;
       avatarIcon: string;
       settings?: Partial<RoomSettings>;
+      /** A map from the editor ("试玩"); the server validates it and uses it for this room only. */
+      customMap?: MapDef;
     }) => {
       return new Promise<boolean>((resolve) => {
         socketRef.current?.emit(
@@ -221,7 +224,7 @@ export function useSocket() {
     );
   }, []);
 
-  const updateSettings = useCallback((settings: Partial<RoomSettings>) => {
+  const updateSettings = useCallback((settings: RoomSettingsPatch) => {
     socketRef.current?.emit(
       'room:update_settings',
       settings,

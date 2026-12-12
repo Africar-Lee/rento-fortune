@@ -52,7 +52,9 @@ pm2 startup
 
 - 新增或修改地图：放进 `maps/` 后先跑 `npm run map:check -- maps/xxx.map.json`，再重启服务（Docker 需重新构建镜像，或把目录挂载进容器并设 `MAPS_DIR`）。
 - `MAPS_DIR`：自定义地图目录。
-- `RENTO_DEFAULT_MAP`：新房间默认使用的地图 id，默认 `lantern-city`。
+- `RENTO_DEFAULT_MAP`：新房间默认使用的地图 id，默认 `china-tour`（新手图）。
+- `GET /api/maps`、`GET /api/maps/:id`：地图列表和单张地图 JSON，供地图编辑器读取（下面 Nginx 示例的 `location /` 已覆盖）。
+- 玩家可以在开房时上传自定义地图（编辑器的「试玩」），服务器会校验并限制大小（300,000 字符、400 格），只在该房间内使用，不写盘。
 - `/healthz` 返回的 `maps` 字段是已加载的地图数量。
 
 ---

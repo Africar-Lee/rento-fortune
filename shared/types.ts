@@ -1,4 +1,4 @@
-import type { MapDeckType } from './map/types.js';
+import type { MapDeckType, MapHouseRules } from './map/types.js';
 
 export type GamePhase =
   | 'WAITING'
@@ -61,7 +61,8 @@ export interface Player {
 
 export type PublicPlayer = Omit<Player, 'token'>;
 
-export type PendingActionType = 'BUY_OR_AUCTION' | 'DEBT_SETTLEMENT';
+/** UPGRADE_OR_SKIP: the mover ended on their own lot under a revisit house rule (pendingTileIndex = the lot). */
+export type PendingActionType = 'BUY_OR_AUCTION' | 'DEBT_SETTLEMENT' | 'UPGRADE_OR_SKIP';
 
 export type PostDebtTransition =
   | 'END_TURN'
@@ -154,7 +155,15 @@ export interface RoomSettings {
    * own turn wins at once. 0 or absent = off. New rooms take the map's rules.goalNetWorth.
    */
   goalNetWorth?: number;
+  /**
+   * House rules for this room. Start from the map's rules.houseRules; the host patches them with
+   * room:update_settings { houseRules: Partial<MapHouseRules> }; switching maps resets them.
+   */
+  houseRules: Required<MapHouseRules>;
 }
+
+/** What room:update_settings and room:create accept: any settings, with house rules as a patch. */
+export type RoomSettingsPatch = Omit<Partial<RoomSettings>, 'houseRules'> & { houseRules?: Partial<MapHouseRules> };
 
 /** Lobby listing of a map the server can host. */
 export interface MapSummary {
@@ -263,6 +272,9 @@ export type ClientIntent =
   | { type: 'FINISH_MOVING' }
   | { type: 'BUY_PROPERTY' }
   | { type: 'DECLINE_PROPERTY' }
+  /** House rule revisit/both: add one level to the lot you just landed on. */
+  | { type: 'UPGRADE_PROPERTY' }
+  | { type: 'SKIP_UPGRADE' }
   | { type: 'PAY_JAIL_BAIL' }
   | { type: 'USE_JAIL_CARD' }
   | { type: 'PLACE_BID'; amount: number }

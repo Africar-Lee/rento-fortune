@@ -80,6 +80,13 @@
       #111111 6px 12px
     );
   }
+  .hazard-red {
+    background-image: repeating-linear-gradient(
+      -45deg,
+      #ff3b30 0 6px,
+      #111111 6px 12px
+    );
+  }
   .mortgaged-stripes {
     background-image: repeating-linear-gradient(135deg, #ffffff 0 6px, #dddddd 6px 12px);
   }

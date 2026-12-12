@@ -1,0 +1,688 @@
+{
+  "$schema": "./map.schema.json",
+  "formatVersion": 1,
+  "id": "china-tour",
+  "name": "环游中国",
+  "description": "新手入门图：一圈 32 格游遍六大区和港澳台，在京沪高铁站可以拐上高速抄近路。",
+  "rules": {
+    "startCash": 1500,
+    "passStartBonus": 150,
+    "jailBail": 50,
+    "maxJailTurns": 3,
+    "rentScale": 3,
+    "goalNetWorth": 2700,
+    "houseRules": {
+      "buildMode": "both",
+      "revisitMaxLevel": 3
+    }
+  },
+  "districts": [
+    {
+      "id": "xibei",
+      "name": "西北",
+      "color": "#FF7A1A",
+      "tier": 1
+    },
+    {
+      "id": "dongbei",
+      "name": "东北",
+      "color": "#9BE15D",
+      "tier": 2
+    },
+    {
+      "id": "xinan",
+      "name": "西南",
+      "color": "#00C2A8",
+      "tier": 3
+    },
+    {
+      "id": "zhongnan",
+      "name": "中南",
+      "color": "#3A86FF",
+      "tier": 4
+    },
+    {
+      "id": "gangaotai",
+      "name": "港澳台",
+      "color": "#8B5CF6",
+      "tier": 5
+    },
+    {
+      "id": "huabei-huadong",
+      "name": "华北·华东",
+      "color": "#FF3B30",
+      "tier": 6
+    }
+  ],
+  "tiles": [
+    {
+      "id": "depart",
+      "type": "start",
+      "name": "出发站",
+      "at": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "yinchuan",
+      "type": "property",
+      "name": "银川",
+      "district": "xibei",
+      "at": [
+        1,
+        0
+      ]
+    },
+    {
+      "id": "chance-1",
+      "type": "chance",
+      "at": [
+        2,
+        0
+      ]
+    },
+    {
+      "id": "lanzhou",
+      "type": "property",
+      "name": "兰州",
+      "district": "xibei",
+      "at": [
+        3,
+        0
+      ]
+    },
+    {
+      "id": "xian",
+      "type": "property",
+      "name": "西安",
+      "district": "xibei",
+      "price": 70,
+      "at": [
+        4,
+        0
+      ]
+    },
+    {
+      "id": "jinghu-rail",
+      "type": "transit",
+      "name": "京沪高铁",
+      "at": [
+        5,
+        0
+      ]
+    },
+    {
+      "id": "changchun",
+      "type": "property",
+      "name": "长春",
+      "district": "dongbei",
+      "at": [
+        6,
+        0
+      ]
+    },
+    {
+      "id": "fate-1",
+      "type": "fate",
+      "at": [
+        7,
+        0
+      ]
+    },
+    {
+      "id": "shenyang",
+      "type": "property",
+      "name": "沈阳",
+      "district": "dongbei",
+      "at": [
+        8,
+        0
+      ]
+    },
+    {
+      "id": "harbin",
+      "type": "property",
+      "name": "哈尔滨",
+      "district": "dongbei",
+      "at": [
+        9,
+        0
+      ]
+    },
+    {
+      "id": "impound",
+      "type": "jail",
+      "name": "违章扣留",
+      "at": [
+        10,
+        0
+      ]
+    },
+    {
+      "id": "guiyang",
+      "type": "property",
+      "name": "贵阳",
+      "district": "xinan",
+      "at": [
+        10,
+        1
+      ]
+    },
+    {
+      "id": "power-company",
+      "type": "utility",
+      "name": "电力公司",
+      "at": [
+        10,
+        2
+      ]
+    },
+    {
+      "id": "kunming",
+      "type": "property",
+      "name": "昆明",
+      "district": "xinan",
+      "at": [
+        10,
+        3
+      ]
+    },
+    {
+      "id": "chongqing",
+      "type": "property",
+      "name": "重庆",
+      "district": "xinan",
+      "at": [
+        10,
+        4
+      ]
+    },
+    {
+      "id": "chengdu",
+      "type": "property",
+      "name": "成都",
+      "district": "xinan",
+      "at": [
+        10,
+        5
+      ]
+    },
+    {
+      "id": "service-area",
+      "type": "rest",
+      "name": "服务区",
+      "at": [
+        10,
+        6
+      ]
+    },
+    {
+      "id": "changsha",
+      "type": "property",
+      "name": "长沙",
+      "district": "zhongnan",
+      "at": [
+        9,
+        6
+      ]
+    },
+    {
+      "id": "chance-2",
+      "type": "chance",
+      "at": [
+        8,
+        6
+      ]
+    },
+    {
+      "id": "wuhan",
+      "type": "property",
+      "name": "武汉",
+      "district": "zhongnan",
+      "at": [
+        7,
+        6
+      ]
+    },
+    {
+      "id": "guangzhou",
+      "type": "property",
+      "name": "广州",
+      "district": "zhongnan",
+      "at": [
+        6,
+        6
+      ]
+    },
+    {
+      "id": "jingguang-rail",
+      "type": "transit",
+      "name": "京广高铁",
+      "at": [
+        5,
+        6
+      ]
+    },
+    {
+      "id": "shenzhen",
+      "type": "property",
+      "name": "深圳",
+      "district": "zhongnan",
+      "at": [
+        4,
+        6
+      ]
+    },
+    {
+      "id": "fate-2",
+      "type": "fate",
+      "at": [
+        3,
+        6
+      ]
+    },
+    {
+      "id": "macau",
+      "type": "property",
+      "name": "澳门",
+      "district": "gangaotai",
+      "at": [
+        2,
+        6
+      ]
+    },
+    {
+      "id": "taipei",
+      "type": "property",
+      "name": "台北",
+      "district": "gangaotai",
+      "at": [
+        1,
+        6
+      ]
+    },
+    {
+      "id": "speeding-stop",
+      "type": "go_to_jail",
+      "name": "超速被拦",
+      "at": [
+        0,
+        6
+      ]
+    },
+    {
+      "id": "hongkong",
+      "type": "property",
+      "name": "香港",
+      "district": "gangaotai",
+      "at": [
+        0,
+        5
+      ]
+    },
+    {
+      "id": "nanjing",
+      "type": "property",
+      "name": "南京",
+      "district": "huabei-huadong",
+      "at": [
+        0,
+        4
+      ]
+    },
+    {
+      "id": "hangzhou",
+      "type": "property",
+      "name": "杭州",
+      "district": "huabei-huadong",
+      "at": [
+        0,
+        3
+      ]
+    },
+    {
+      "id": "shanghai",
+      "type": "property",
+      "name": "上海",
+      "district": "huabei-huadong",
+      "at": [
+        0,
+        2
+      ]
+    },
+    {
+      "id": "beijing",
+      "type": "property",
+      "name": "北京",
+      "district": "huabei-huadong",
+      "at": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "expressway-toll",
+      "type": "toll",
+      "name": "高速收费站",
+      "fee": 40,
+      "at": [
+        5,
+        1
+      ]
+    },
+    {
+      "id": "chance-3",
+      "type": "chance",
+      "at": [
+        5,
+        2
+      ]
+    },
+    {
+      "id": "great-wall-ticket",
+      "type": "tax",
+      "name": "长城门票",
+      "amount": 100,
+      "at": [
+        5,
+        3
+      ]
+    },
+    {
+      "id": "fate-3",
+      "type": "fate",
+      "at": [
+        5,
+        4
+      ]
+    },
+    {
+      "id": "chance-4",
+      "type": "chance",
+      "at": [
+        5,
+        5
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "id": "grand-tour",
+      "name": "环线",
+      "loop": true,
+      "tiles": [
+        "depart",
+        "yinchuan",
+        "chance-1",
+        "lanzhou",
+        "xian",
+        "jinghu-rail",
+        "changchun",
+        "fate-1",
+        "shenyang",
+        "harbin",
+        "impound",
+        "guiyang",
+        "power-company",
+        "kunming",
+        "chongqing",
+        "chengdu",
+        "service-area",
+        "changsha",
+        "chance-2",
+        "wuhan",
+        "guangzhou",
+        "jingguang-rail",
+        "shenzhen",
+        "fate-2",
+        "macau",
+        "taipei",
+        "speeding-stop",
+        "hongkong",
+        "nanjing",
+        "hangzhou",
+        "shanghai",
+        "beijing"
+      ]
+    },
+    {
+      "id": "expressway",
+      "name": "高速近路",
+      "tiles": [
+        "jinghu-rail",
+        "expressway-toll",
+        "chance-3",
+        "great-wall-ticket",
+        "fate-3",
+        "chance-4",
+        "jingguang-rail"
+      ]
+    }
+  ],
+  "decks": {
+    "chance": [
+      {
+        "id": "spring-tickets",
+        "title": "春运抢票",
+        "text": "春运抢到一张票，前往最近的高铁站。",
+        "effect": {
+          "kind": "move_nearest",
+          "tileType": "transit"
+        }
+      },
+      {
+        "id": "food-fair-stall",
+        "title": "美食节摆摊",
+        "text": "在长沙美食节摆摊卖臭豆腐，赚了 $150。",
+        "effect": {
+          "kind": "gain",
+          "amount": 150
+        }
+      },
+      {
+        "id": "guide-tip",
+        "title": "导游小费",
+        "text": "在兵马俑兼职当了一天导游，游客给你小费 $50。",
+        "effect": {
+          "kind": "gain",
+          "amount": 50
+        }
+      },
+      {
+        "id": "hitchhike",
+        "title": "搭顺风车",
+        "text": "路边搭上一辆顺风车，前进 3 格。",
+        "effect": {
+          "kind": "move_steps",
+          "steps": 3
+        }
+      },
+      {
+        "id": "missed-exit",
+        "title": "错过出口",
+        "text": "导航慢了半拍，错过出口，沿来路后退 2 格。",
+        "effect": {
+          "kind": "move_steps",
+          "steps": -2
+        }
+      },
+      {
+        "id": "regroup",
+        "title": "集合出发",
+        "text": "旅行团通知集合，前往出发站并领取补贴。",
+        "effect": {
+          "kind": "move_to",
+          "tile": "depart",
+          "collectStartBonus": true
+        }
+      },
+      {
+        "id": "travel-stream",
+        "title": "旅行直播",
+        "text": "你的旅行直播火了，每位玩家打赏你 $30。",
+        "effect": {
+          "kind": "collect_from_each",
+          "amount": 30
+        }
+      },
+      {
+        "id": "parking-fine",
+        "title": "景区违停",
+        "text": "车停在景区门口被贴了罚单，罚款 $50。",
+        "effect": {
+          "kind": "pay",
+          "amount": 50
+        }
+      },
+      {
+        "id": "homestay-refit",
+        "title": "民宿翻修",
+        "text": "旺季前翻修民宿：每栋房子付 $25，每座酒店付 $100。",
+        "effect": {
+          "kind": "repairs",
+          "perHouse": 25,
+          "perHotel": 100
+        }
+      },
+      {
+        "id": "country-road",
+        "title": "乡道近路",
+        "text": "跟着当地人走乡道，前进 5 格。",
+        "effect": {
+          "kind": "move_steps",
+          "steps": 5
+        }
+      },
+      {
+        "id": "photo-prize",
+        "title": "摄影比赛",
+        "text": "在外滩拍的夜景照得了奖，奖金 $100。",
+        "effect": {
+          "kind": "gain",
+          "amount": 100
+        }
+      },
+      {
+        "id": "explained",
+        "title": "说明情况",
+        "text": "留着这张卡：被扣留时出示它，可以直接放行。",
+        "effect": {
+          "kind": "jail_free"
+        }
+      }
+    ],
+    "fate": [
+      {
+        "id": "holiday-jam",
+        "title": "长假堵车",
+        "text": "长假高速大堵车，沿来路后退 3 格。",
+        "effect": {
+          "kind": "move_steps",
+          "steps": -3
+        }
+      },
+      {
+        "id": "overweight-bag",
+        "title": "行李超重",
+        "text": "行李超重，补运费 $60。",
+        "effect": {
+          "kind": "pay",
+          "amount": 60
+        }
+      },
+      {
+        "id": "hotpot-treat",
+        "title": "请吃火锅",
+        "text": "请旅伴们吃火锅，付给每位玩家 $25。",
+        "effect": {
+          "kind": "pay_each",
+          "amount": 25
+        }
+      },
+      {
+        "id": "damp-season",
+        "title": "梅雨返潮",
+        "text": "梅雨季房子返潮：每栋房子付 $40，每座酒店付 $115。",
+        "effect": {
+          "kind": "repairs",
+          "perHouse": 40,
+          "perHotel": 115
+        }
+      },
+      {
+        "id": "speed-camera",
+        "title": "超速被拍",
+        "text": "超速被测速拍到，直接扣留。",
+        "effect": {
+          "kind": "go_to_jail"
+        }
+      },
+      {
+        "id": "returned-wallet",
+        "title": "拾金不昧",
+        "text": "把捡到的钱包还给失主，对方答谢 $75。",
+        "effect": {
+          "kind": "gain",
+          "amount": 75
+        }
+      },
+      {
+        "id": "lost-phone",
+        "title": "手机丢了",
+        "text": "在西湖边丢了手机，重新买一部花了 $150。",
+        "effect": {
+          "kind": "pay",
+          "amount": 150
+        }
+      },
+      {
+        "id": "carpool",
+        "title": "拼车出行",
+        "text": "你组织大家拼车，每位玩家分摊油费 $10 给你。",
+        "effect": {
+          "kind": "collect_from_each",
+          "amount": 10
+        }
+      },
+      {
+        "id": "scenic-raffle",
+        "title": "文创抽奖",
+        "text": "在故宫买文创参加抽奖，中了 $200。",
+        "effect": {
+          "kind": "gain",
+          "amount": 200
+        }
+      },
+      {
+        "id": "plan-change",
+        "title": "行程变更",
+        "text": "行程临时变更，回到出发站并领取补贴。",
+        "effect": {
+          "kind": "move_to",
+          "tile": "depart",
+          "collectStartBonus": true
+        }
+      },
+      {
+        "id": "power-cut",
+        "title": "酒店停电",
+        "text": "前往最近的电力公司报修；若已有主人，按骰子点数的 8 倍付费。",
+        "effect": {
+          "kind": "move_nearest",
+          "tileType": "utility",
+          "rentMultiplier": 8
+        }
+      },
+      {
+        "id": "insurance-claim",
+        "title": "保险理赔",
+        "text": "旅行保险理赔到账，领取 $100。",
+        "effect": {
+          "kind": "gain",
+          "amount": 100
+        }
+      }
+    ]
+  }
+}

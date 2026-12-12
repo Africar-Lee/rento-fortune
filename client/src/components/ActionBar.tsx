@@ -2,7 +2,8 @@ import { Building2, Handshake } from 'lucide-react';
 import type { ClientIntent, PublicPlayer, PublicRoomState } from '@rento/shared';
 import type { CompiledMap } from '@rento/shared/map';
 import { BRAND, formatMoney, stripEmoji } from '../lib/theme';
-import { describeLanding, districtColor } from '../lib/rules';
+import { describeLanding, districtColor, upgradePreview } from '../lib/rules';
+import { SKIP_UPGRADE_INTENT, UPGRADE_INTENT, isUpgradePending, roomHouseRules } from '../lib/houseRules';
 import { Btn } from './ui';
 
 interface ActionBarProps {
@@ -61,6 +62,8 @@ export function ActionBar({
   const canTradeNow = isMyTurn && (state.phase === 'ROLLING' || state.phase === 'TURN_END' || inDebt);
   const bail = map.rules.jailBail;
   const send = (intent: ClientIntent) => onIntent(intent);
+  const hr = roomHouseRules(state, map);
+  const upgrading = isUpgradePending(state) && state.pendingTileIndex !== null;
 
   let body: JSX.Element;
 
@@ -178,7 +181,47 @@ export function ActionBar({
           {me.cash < price && <span className="bg-brand-red px-1 text-[11px]">现金不够</span>}
         </div>
         <HeroButton label="买下！" sub={formatMoney(price)} disabled={me.cash < price} onClick={() => send({ type: 'BUY_PROPERTY' })} />
-        <Btn onClick={() => send({ type: 'DECLINE_PROPERTY' })}>不买，拍卖</Btn>
+        <Btn onClick={() => send({ type: 'DECLINE_PROPERTY' })}>{hr.auctionOnDecline ? '不买，拍卖' : '不买'}</Btn>
+      </div>
+    );
+  } else if (isMyTurn && upgrading && state.pendingTileIndex !== null) {
+    const tile = map.tiles[state.pendingTileIndex];
+    const up = upgradePreview(state, map, state.pendingTileIndex);
+    const band = districtColor(map, tile);
+    const short = up ? me.cash < up.cost : true;
+    body = (
+      <div className="flex flex-col gap-3">
+        <div className="flex items-center gap-2 text-sm font-black">
+          {band && <span className="h-4 w-4 border-2 border-ink" style={{ background: band }} aria-hidden="true" />}
+          {tile?.name}
+          <span className="bg-ink px-1 text-[11px] text-brand-yellow">自己的地</span>
+          {short && <span className="bg-brand-red px-1 text-[11px]">现金不够</span>}
+        </div>
+        {up && (
+          <div className="grid grid-cols-2 border-3 border-ink bg-white text-center">
+            <div className="border-r-3 border-ink px-2 py-1.5">
+              <div className="text-[11px] font-black">房子</div>
+              <div className="text-lg font-black leading-tight">
+                {up.from} <span aria-hidden="true">→</span> {up.to}
+              </div>
+            </div>
+            <div className="px-2 py-1.5">
+              <div className="text-[11px] font-black">租金</div>
+              <div className="font-mono text-lg font-bold leading-tight">
+                {formatMoney(up.rentBefore)} <span aria-hidden="true">→</span>{' '}
+                <span className="bg-brand-lime px-0.5">{formatMoney(up.rentAfter)}</span>
+              </div>
+            </div>
+          </div>
+        )}
+        <HeroButton
+          label={up?.toHotel ? '升级酒店' : '加盖一栋'}
+          sub={formatMoney(up?.cost ?? 0)}
+          tone="lime"
+          disabled={short}
+          onClick={() => send(UPGRADE_INTENT)}
+        />
+        <Btn onClick={() => send(SKIP_UPGRADE_INTENT)}>不盖</Btn>
       </div>
     );
   } else if (isMyTurn && state.phase === 'TURN_END') {
@@ -196,6 +239,8 @@ export function ActionBar({
         ? '交易谈判中'
         : state.phase === 'MOVING'
         ? `${who} 移动中`
+        : upgrading
+        ? `${who} 在考虑加盖`
         : state.phase === 'ACTION_PENDING' && state.pendingAction === 'DEBT_SETTLEMENT'
         ? `${state.players.find((p) => p.id === state.debt?.debtorId)?.name ?? who} 在凑钱还债`
         : state.phase === 'ACTION_PENDING'

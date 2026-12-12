@@ -1,5 +1,7 @@
 import {
+  DEFAULT_HOUSE_RULES,
   DEFAULT_RULES,
+  mergeHouseRules,
   DEFAULT_TAX_AMOUNT,
   DEFAULT_TOLL_FEE,
   DEFAULT_TRANSIT_PRICE,
@@ -14,6 +16,7 @@ import { MAP_FORMAT_VERSION } from './types.js';
 import type {
   CompiledDistrict,
   CompiledMap,
+  CompiledRules,
   CompiledTile,
   MapDef,
   MapTileType,
@@ -91,7 +94,11 @@ export function decisionPoints(edges: Array<[string, string]>): { junctions: Set
 }
 
 export function compileMap(map: MapDef): CompiledMap {
-  const rules = { ...DEFAULT_RULES, ...(map.rules ?? {}) };
+  const rules: CompiledRules = {
+    ...DEFAULT_RULES,
+    ...(map.rules ?? {}),
+    houseRules: mergeHouseRules(DEFAULT_HOUSE_RULES, map.rules?.houseRules),
+  };
 
   const districts: CompiledDistrict[] = map.districts.map((d) => ({
     id: d.id,
