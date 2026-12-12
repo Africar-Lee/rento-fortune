@@ -33,14 +33,19 @@ jobs:
       - name: Build production bundles
         run: npm run build
 
-      - name: Package deployment bundle
+      - name: Package slim production bundle
         run: |
-          tar -czf rento-deploy.tar.gz \
-            package.json package-lock.json \
-            shared/package.json shared/dist \
-            server/package.json server/dist \
-            client/package.json client/dist \
-            deploy/Dockerfile.prod deploy/docker-compose.prod.yml
+          rm -rf prod-stage
+          mkdir -p prod-stage/shared prod-stage/server prod-stage/client
+          printf '{"name":"rento-fortune","private":true,"type":"module","workspaces":["shared","server"]}\n' > prod-stage/package.json
+          cp shared/package.json prod-stage/shared/
+          cp -r shared/dist prod-stage/shared/
+          cp server/package.json prod-stage/server/
+          cp -r server/dist prod-stage/server/
+          cp -r client/dist prod-stage/client/
+          cp -r deploy prod-stage/
+          (cd prod-stage && npm install --omit=dev --ignore-scripts --no-audit --no-fund)
+          tar -czf rento-deploy.tar.gz -C prod-stage .
 
       - name: Setup SSH key
         env:
@@ -67,11 +72,12 @@ jobs:
         run: |
           ssh -i ~/.ssh/deploy_key "${DEPLOY_USER}@${DEPLOY_HOST}" '
             set -e
+            rm -rf /opt/rento-fortune/node_modules /opt/rento-fortune/shared /opt/rento-fortune/server /opt/rento-fortune/client
             mkdir -p /opt/rento-fortune
             tar -xzf /tmp/rento-deploy.tar.gz -C /opt/rento-fortune
             rm -f /tmp/rento-deploy.tar.gz
             cd /opt/rento-fortune
-            docker compose -f deploy/docker-compose.prod.yml up -d --build
+            docker compose -f deploy/docker-compose.prod.yml up -d --build --force-recreate
             docker image prune -f >/dev/null 2>&1 || true
             for i in $(seq 1 15); do
               if curl -fsS http://127.0.0.1:3001/healthz; then
