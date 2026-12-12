@@ -1,33 +1,26 @@
-import { useEffect, useState } from 'react';
-import {
-  Bot,
-  Check,
-  Copy,
-  Crown,
-  LogOut,
-  Play,
-  Settings2,
-  UserPlus,
-  Users,
-  X,
-} from 'lucide-react';
-import { AVATAR_PRESETS } from '@rento/shared';
-import type { PublicRoomState, RoomSettings } from '@rento/shared';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Bot, Check, Copy, Crown, LogOut, UserPlus, X } from 'lucide-react';
+import type { MapSummary, PublicRoomState, RoomSettings } from '@rento/shared';
+import type { CompiledMap } from '@rento/shared/map';
+import { PLAYER_COLORS, TOKEN_SHAPES, TOKEN_SHAPE_LABELS, playerGlyph, type TokenShape } from '../lib/theme';
+import { Btn, PlayerToken, TokenGlyph } from './ui';
+import { MiniMap } from './MiniMap';
+
+const MAX_PLAYERS = 6;
+
+interface JoinPayload {
+  name: string;
+  avatarColor: string;
+  avatarIcon: string;
+}
 
 interface LobbyProps {
   roomState: PublicRoomState | null;
+  map: CompiledMap | null;
+  mapSummaries: MapSummary[];
   connected: boolean;
-  onCreateRoom: (payload: {
-    name: string;
-    avatarColor: string;
-    avatarIcon: string;
-  }) => Promise<boolean>;
-  onJoinRoom: (payload: {
-    roomCode: string;
-    name: string;
-    avatarColor: string;
-    avatarIcon: string;
-  }) => Promise<boolean>;
+  onCreateRoom: (payload: JoinPayload) => Promise<boolean>;
+  onJoinRoom: (payload: JoinPayload & { roomCode: string }) => Promise<boolean>;
   onAddAI: () => void;
   onRemovePlayer: (playerId: string) => void;
   onUpdateSettings: (settings: Partial<RoomSettings>) => void;
@@ -35,8 +28,68 @@ interface LobbyProps {
   onLeaveRoom: () => void;
 }
 
+function Title() {
+  return (
+    <div className="select-none text-center">
+      <div
+        className="text-stroke inline-block -rotate-3 font-display text-[64px] leading-none text-brand-yellow sm:text-[88px]"
+        style={{ textShadow: '6px 6px 0 #111' }}
+      >
+        地产大亨
+      </div>
+      <div className="mt-3 inline-block rotate-2 bg-ink px-3 py-1 font-latin text-lg tracking-wide text-white">RENTO FORTUNE</div>
+    </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-sm font-black">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+function Segmented<T extends string | number | boolean>({
+  value,
+  options,
+  onChange,
+  disabled,
+}: {
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (v: T) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="flex flex-wrap border-3 border-ink bg-white" role="radiogroup">
+      {options.map((o, i) => {
+        const on = o.value === value;
+        return (
+          <button
+            key={String(o.value)}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            disabled={disabled}
+            onClick={() => onChange(o.value)}
+            className={`min-h-[40px] flex-1 px-2.5 text-sm font-black disabled:cursor-default ${i > 0 ? 'border-l-3 border-ink' : ''} ${
+              on ? 'bg-ink text-brand-yellow' : disabled ? 'bg-white text-ink/50' : 'bg-white hover:bg-paper'
+            }`}
+          >
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function Lobby({
   roomState,
+  map,
+  mapSummaries,
   connected,
   onCreateRoom,
   onJoinRoom,
@@ -48,351 +101,358 @@ export function Lobby({
 }: LobbyProps) {
   const [name, setName] = useState(() => localStorage.getItem('rento_nick') ?? '');
   const [roomCodeInput, setRoomCodeInput] = useState('');
-  const [selectedPreset, setSelectedPreset] = useState(0);
+  const [color, setColor] = useState<string>(() => localStorage.getItem('rento_color') ?? PLAYER_COLORS[0]);
+  const [shape, setShape] = useState<TokenShape>(() => {
+    const s = localStorage.getItem('rento_shape');
+    return (TOKEN_SHAPES as readonly string[]).includes(s ?? '') ? (s as TokenShape) : 'square';
+  });
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const code = params.get('room');
+    const code = new URLSearchParams(window.location.search).get('room');
     if (code) setRoomCodeInput(code.toUpperCase());
   }, []);
 
-  const saveNick = (val: string) => {
-    setName(val);
+  const remember = (k: string, v: string) => {
     try {
-      localStorage.setItem('rento_nick', val);
+      localStorage.setItem(k, v);
     } catch {
-      // ignore
+      /* storage unavailable */
     }
   };
 
-  const preset = AVATAR_PRESETS[selectedPreset] ?? AVATAR_PRESETS[0];
+  const payload = (): JoinPayload => ({ name: name.trim(), avatarColor: color, avatarIcon: shape });
 
   const handleCreate = async () => {
     if (!name.trim() || busy) return;
     setBusy(true);
-    await onCreateRoom({
-      name: name.trim(),
-      avatarColor: preset.color,
-      avatarIcon: preset.icon,
-    });
+    await onCreateRoom(payload());
     setBusy(false);
   };
 
   const handleJoin = async () => {
-    if (!name.trim() || !roomCodeInput.trim() || busy) return;
+    if (!name.trim() || roomCodeInput.trim().length < 4 || busy) return;
     setBusy(true);
-    await onJoinRoom({
-      roomCode: roomCodeInput.trim().toUpperCase(),
-      name: name.trim(),
-      avatarColor: preset.color,
-      avatarIcon: preset.icon,
-    });
+    await onJoinRoom({ ...payload(), roomCode: roomCodeInput.trim().toUpperCase() });
     setBusy(false);
   };
 
-  const copyInvite = async () => {
-    if (!roomState) return;
-    const url = `${window.location.origin}?room=${roomState.roomCode}`;
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // fallback ignore
-    }
-  };
-
-  if (roomState && roomState.phase === 'WAITING') {
-    const me = roomState.players.find((p) => p.id === roomState.youPlayerId);
-    const isHost = Boolean(me?.isHost);
-
+  /* ------------------------------------------------------------ */
+  /* Before joining                                                */
+  /* ------------------------------------------------------------ */
+  if (!roomState) {
     return (
-      <div className="mx-auto flex min-h-screen max-w-4xl flex-col justify-center px-4 py-6">
-        <div className="rounded-3xl border border-slate-800 bg-slate-900/90 p-5 shadow-2xl backdrop-blur sm:p-8">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-5">
-            <div>
-              <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-emerald-400">
-                <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                等待大厅 · 2-6 人联机
-              </div>
-              <h1 className="mt-1 flex items-center gap-3 text-2xl font-extrabold text-white sm:text-3xl">
-                房间号 <span className="rounded-xl bg-slate-800 px-3 py-1 font-mono tracking-widest text-amber-400">{roomState.roomCode}</span>
-              </h1>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                onClick={copyInvite}
-                className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-sm font-medium text-slate-200 transition hover:bg-slate-700"
-              >
-                {copied ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
-                {copied ? '已复制链接' : '复制邀请链接'}
-              </button>
-              <button
-                onClick={onLeaveRoom}
-                className="flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm font-medium text-rose-300 transition hover:bg-rose-500/20"
-              >
-                <LogOut className="h-4 w-4" />
-                离开
-              </button>
-            </div>
-          </div>
-
-          <div className="mt-6 grid gap-6 md:grid-cols-5">
-            {/* Players List */}
-            <div className="md:col-span-3">
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-300">
-                  <Users className="h-4 w-4 text-emerald-400" />
-                  玩家席位 ({roomState.players.length}/6)
-                </h2>
-                {isHost && roomState.players.length < 6 && (
-                  <button
-                    onClick={onAddAI}
-                    className="flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-500"
-                  >
-                    <Bot className="h-3.5 w-3.5" />
-                    + 添加 AI 补位
-                  </button>
-                )}
-              </div>
-
-              <div className="space-y-2.5">
-                {roomState.players.map((p) => (
-                  <div
-                    key={p.id}
-                    className="flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-950/60 px-4 py-3"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div
-                        className="flex h-10 w-10 items-center justify-center rounded-xl text-xl shadow"
-                        style={{ backgroundColor: `${p.avatarColor}25`, border: `2px solid ${p.avatarColor}` }}
-                      >
-                        {p.avatarIcon}
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2 font-semibold text-white">
-                          {p.name}
-                          {p.id === roomState.youPlayerId && (
-                            <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] text-emerald-300">
-                              我
-                            </span>
-                          )}
-                          {p.isHost && (
-                            <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-300">
-                              <Crown className="h-3 w-3" /> 房主
-                            </span>
-                          )}
-                          {p.isAI && (
-                            <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] text-indigo-300">
-                              AI
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-xs text-slate-400">
-                          初始资金 ${p.cash}
-                        </div>
-                      </div>
-                    </div>
-
-                    {isHost && !p.isHost && (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-10 px-6 py-12">
+        <Title />
+        <div className="w-full max-w-md border-4 border-ink bg-paper shadow-hard-xl">
+          <div className="flex flex-col gap-5 p-6">
+            <Field label="昵称">
+              <input
+                value={name}
+                maxLength={16}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  remember('rento_nick', e.target.value);
+                }}
+                placeholder="起个名字"
+                className="border-3 border-ink bg-white px-3 py-2.5 text-lg font-black outline-none placeholder:text-ink/35"
+              />
+            </Field>
+            <Field label="棋子">
+              <div className="flex items-center gap-4">
+                <TokenGlyph color={color} shape={shape} glyph={playerGlyph(name || '你')} size={56} />
+                <div className="flex flex-1 flex-col gap-2">
+                  <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="颜色">
+                    {PLAYER_COLORS.map((c) => (
                       <button
-                        onClick={() => onRemovePlayer(p.id)}
-                        title="移出房间"
-                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-500/20 hover:text-rose-400"
+                        key={c}
+                        type="button"
+                        role="radio"
+                        aria-checked={c === color}
+                        aria-label={c}
+                        onClick={() => {
+                          setColor(c);
+                          remember('rento_color', c);
+                        }}
+                        className={`h-7 w-7 border-3 border-ink ${c === color ? 'shadow-hard-xs ring-2 ring-ink ring-offset-2 ring-offset-paper' : ''}`}
+                        style={{ background: c }}
+                      />
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="形状">
+                    {TOKEN_SHAPES.map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        role="radio"
+                        aria-checked={s === shape}
+                        title={TOKEN_SHAPE_LABELS[s]}
+                        onClick={() => {
+                          setShape(s);
+                          remember('rento_shape', s);
+                        }}
+                        className={`grid h-9 w-9 place-items-center border-3 border-ink ${s === shape ? 'bg-ink' : 'bg-white'}`}
                       >
-                        <X className="h-4 w-4" />
+                        <TokenGlyph color={s === shape ? '#FFD60A' : '#FFFFFF'} shape={s} glyph="" size={22} />
                       </button>
-                    )}
+                    ))}
                   </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Settings */}
-            <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4 md:col-span-2">
-              <h2 className="mb-4 flex items-center gap-2 text-sm font-semibold text-slate-300">
-                <Settings2 className="h-4 w-4 text-amber-400" />
-                对局规则设置
-              </h2>
-
-              <div className="space-y-4 text-sm">
-                <div>
-                  <label className="mb-1 block text-xs text-slate-400">初始资金</label>
-                  <select
-                    disabled={!isHost}
-                    value={roomState.settings.startingCash}
-                    onChange={(e) => onUpdateSettings({ startingCash: Number(e.target.value) })}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white disabled:opacity-60"
-                  >
-                    <option value={1000}>$1,000（快节奏）</option>
-                    <option value={1500}>$1,500（经典标准）</option>
-                    <option value={2000}>$2,000（充裕资金）</option>
-                    <option value={3000}>$3,000（土豪开局）</option>
-                  </select>
                 </div>
-
-                <div>
-                  <label className="mb-1 block text-xs text-slate-400">回合限时（超时自动托管）</label>
-                  <select
-                    disabled={!isHost}
-                    value={roomState.settings.turnTimeoutSec}
-                    onChange={(e) => onUpdateSettings({ turnTimeoutSec: Number(e.target.value) })}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white disabled:opacity-60"
-                  >
-                    <option value={30}>30 秒</option>
-                    <option value={45}>45 秒（推荐）</option>
-                    <option value={60}>60 秒</option>
-                    <option value={90}>90 秒</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs text-slate-400">无主地产拍卖模式</label>
-                  <select
-                    disabled={!isHost}
-                    value={roomState.settings.auctionMode}
-                    onChange={(e) =>
-                      onUpdateSettings({ auctionMode: e.target.value as 'OPEN' | 'SEALED' })
-                    }
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white disabled:opacity-60"
-                  >
-                    <option value="OPEN">公开实时竞价（经典）</option>
-                    <option value="SEALED">全员单轮暗拍</option>
-                  </select>
-                </div>
-
-                <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-800 bg-slate-900/70 px-3 py-2.5">
-                  <span className="text-xs text-slate-300">免费停车累计税费奖池</span>
-                  <input
-                    type="checkbox"
-                    disabled={!isHost}
-                    checked={roomState.settings.freeParkingJackpot}
-                    onChange={(e) => onUpdateSettings({ freeParkingJackpot: e.target.checked })}
-                    className="h-4 w-4 accent-emerald-500"
-                  />
-                </label>
               </div>
-
-              <div className="mt-6">
-                {isHost ? (
-                  <button
-                    onClick={onStartGame}
-                    disabled={roomState.players.length < 2}
-                    className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 py-3 font-bold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <Play className="h-4 w-4 fill-current" />
-                    {roomState.players.length < 2 ? '至少需 2 名玩家' : '开始对局'}
-                  </button>
-                ) : (
-                  <div className="rounded-xl border border-slate-800 bg-slate-900/60 py-3 text-center text-xs text-slate-400">
-                    等待房主开始游戏...
-                  </div>
-                )}
-              </div>
-            </div>
+            </Field>
+            <Btn tone="pink" size="lg" disabled={!connected || !name.trim() || busy} onClick={handleCreate} className="w-full">
+              开个新房间
+            </Btn>
+          </div>
+          <div className="flex gap-2 border-t-3 border-ink bg-white p-4">
+            <input
+              value={roomCodeInput}
+              onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
+              onKeyDown={(e) => e.key === 'Enter' && handleJoin()}
+              maxLength={6}
+              placeholder="房间码"
+              aria-label="房间码"
+              className="min-w-0 flex-1 border-3 border-ink px-3 py-2 font-mono text-lg font-bold uppercase tracking-[0.2em] outline-none placeholder:tracking-normal placeholder:text-ink/35"
+            />
+            <Btn tone="yellow" disabled={!connected || !name.trim() || roomCodeInput.trim().length < 4 || busy} onClick={handleJoin}>
+              加入
+            </Btn>
           </div>
         </div>
+        {!connected && <div className="bg-ink px-3 py-1.5 font-black text-brand-yellow">正在连接服务器</div>}
       </div>
     );
   }
 
-  // Landing screen: Create or Join
+  /* ------------------------------------------------------------ */
+  /* Waiting room                                                  */
+  /* ------------------------------------------------------------ */
+  const me = roomState.players.find((p) => p.id === roomState.youPlayerId);
+  const isHost = Boolean(me?.isHost);
+  const s = roomState.settings;
+  const set = (patch: Partial<RoomSettings>) => isHost && onUpdateSettings(patch);
+  const selected = mapSummaries.find((m) => m.id === s.mapId);
+
+  const copyInvite = async () => {
+    const url = `${window.location.origin}?room=${roomState.roomCode}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* clipboard blocked */
+    }
+  };
+
   return (
-    <div className="mx-auto flex min-h-screen max-w-lg flex-col justify-center px-4 py-8">
-      <div className="rounded-3xl border border-slate-800 bg-slate-900/90 p-6 shadow-2xl backdrop-blur sm:p-8">
-        <div className="text-center">
-          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-600 text-3xl shadow-lg shadow-emerald-500/25">
-            🎲
-          </div>
-          <h1 className="text-3xl font-black tracking-tight text-white">RENTO FORTUNE</h1>
-          <p className="mt-1 text-sm text-slate-400">
-            多人实时在线地产大亨 · 竞价拍卖 · 自由交易
-          </p>
-          <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-slate-800/80 px-3 py-1 text-xs text-slate-300">
-            <span className={`h-2 w-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'}`} />
-            {connected ? '服务器已连接' : '正在连接服务器...'}
-          </div>
+    <div className="mx-auto flex min-h-screen max-w-[1240px] flex-col gap-6 px-6 py-6">
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div
+          className="text-stroke -rotate-2 font-display text-[44px] leading-none text-brand-yellow"
+          style={{ textShadow: '4px 4px 0 #111' }}
+        >
+          等人齐
         </div>
-
-        <div className="mt-6 space-y-5">
-          <div>
-            <label className="mb-1.5 block text-xs font-semibold text-slate-300">你的昵称</label>
-            <input
-              type="text"
-              maxLength={16}
-              value={name}
-              onChange={(e) => saveNick(e.target.value)}
-              placeholder="输入玩家昵称（如：华尔街之狼）"
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="mb-2 block text-xs font-semibold text-slate-300">选择棋子与颜色</label>
-            <div className="grid grid-cols-4 gap-2">
-              {AVATAR_PRESETS.map((item, idx) => {
-                const active = idx === selectedPreset;
-                return (
-                  <button
-                    key={item.icon}
-                    type="button"
-                    onClick={() => setSelectedPreset(idx)}
-                    className={`flex flex-col items-center gap-1 rounded-xl border py-2.5 text-xs transition ${
-                      active
-                        ? 'border-emerald-400 bg-emerald-500/15 text-white ring-2 ring-emerald-400/30'
-                        : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:border-slate-700'
-                    }`}
-                  >
-                    <span
-                      className="flex h-8 w-8 items-center justify-center rounded-lg text-lg"
-                      style={{ backgroundColor: `${item.color}30`, border: `1.5px solid ${item.color}` }}
-                    >
-                      {item.icon}
-                    </span>
-                    <span className="text-[11px]">{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
+        <div className="flex items-center gap-3">
           <button
-            onClick={handleCreate}
-            disabled={!connected || !name.trim() || busy}
-            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 py-3.5 text-sm font-bold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+            type="button"
+            onClick={copyInvite}
+            className="press flex items-center gap-3 border-3 border-ink bg-white px-3 py-2 shadow-hard-sm"
+            title="复制邀请链接"
           >
-            <UserPlus className="h-4 w-4" />
-            创建新房间
+            <span className="text-sm font-black">房间码</span>
+            <span className="font-mono text-2xl font-bold tracking-[0.2em]">{roomState.roomCode}</span>
+            {copied ? <Check className="h-5 w-5" strokeWidth={3} /> : <Copy className="h-5 w-5" strokeWidth={3} />}
           </button>
-
-          <div className="relative flex items-center py-1">
-            <div className="flex-grow border-t border-slate-800" />
-            <span className="mx-3 text-xs text-slate-500">或加入好友房间</span>
-            <div className="flex-grow border-t border-slate-800" />
-          </div>
-
-          <div className="flex gap-2">
-            <input
-              type="text"
-              maxLength={6}
-              value={roomCodeInput}
-              onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
-              placeholder="输入房间号"
-              className="w-36 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 font-mono text-sm uppercase tracking-widest text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none"
-            />
-            <button
-              onClick={handleJoin}
-              disabled={!connected || !name.trim() || !roomCodeInput.trim() || busy}
-              className="rounded-xl bg-amber-400 px-5 py-3 text-sm font-bold text-slate-950 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              加入对局
-            </button>
-          </div>
+          <Btn tone="red" onClick={onLeaveRoom} aria-label="离开房间" className="!px-3">
+            <LogOut className="h-5 w-5" strokeWidth={3} />
+          </Btn>
         </div>
+      </header>
+
+      <div className="grid flex-1 gap-6 lg:grid-cols-[380px_1fr]">
+        {/* Seats */}
+        <section className="flex flex-col gap-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xl font-black text-white" style={{ textShadow: '2px 2px 0 #111' }}>
+              玩家 {roomState.players.length}/{MAX_PLAYERS}
+            </h2>
+            {isHost && roomState.players.length < MAX_PLAYERS && (
+              <Btn size="sm" onClick={onAddAI}>
+                <UserPlus className="h-4 w-4" strokeWidth={2.6} />
+                加电脑
+              </Btn>
+            )}
+          </div>
+          {roomState.players.map((p) => (
+            <div key={p.id} className="flex items-center gap-3 border-3 border-ink bg-white px-3 py-2.5 shadow-hard-sm">
+              <PlayerToken player={p} size={34} />
+              <span className="flex-1 truncate text-lg font-black">{p.name}</span>
+              {p.isHost && <Crown className="h-5 w-5" strokeWidth={2.6} aria-label="房主" />}
+              {p.isAI && <Bot className="h-5 w-5" strokeWidth={2.6} aria-label="电脑" />}
+              {p.id === me?.id && <span className="bg-ink px-1.5 text-xs font-black text-white">你</span>}
+              {isHost && p.id !== me?.id && (
+                <button
+                  type="button"
+                  onClick={() => onRemovePlayer(p.id)}
+                  aria-label={`移出 ${p.name}`}
+                  className="press grid h-8 w-8 place-items-center border-2 border-ink bg-white"
+                >
+                  <X className="h-4 w-4" strokeWidth={3} />
+                </button>
+              )}
+            </div>
+          ))}
+          {Array.from({ length: Math.max(0, 2 - roomState.players.length) }, (_, i) => (
+            <div key={`empty-${i}`} className="flex h-[58px] items-center justify-center border-3 border-dashed border-ink bg-white/40 font-black">
+              空位
+            </div>
+          ))}
+        </section>
+
+        {/* Settings */}
+        <section className="flex flex-col gap-4 border-4 border-ink bg-paper p-5 shadow-hard-xl">
+          <Field label="地图">
+            {mapSummaries.length === 0 ? (
+              <div className="border-3 border-dashed border-ink bg-white/60 px-3 py-3 font-bold">地图列表加载中</div>
+            ) : (
+              <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+                {mapSummaries.map((m) => {
+                  const on = m.id === s.mapId;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      disabled={!isHost}
+                      aria-pressed={on}
+                      onClick={() => set({ mapId: m.id })}
+                      className={`press flex flex-col gap-1 border-3 border-ink p-3 text-left disabled:cursor-default ${
+                        on ? 'bg-ink text-brand-yellow shadow-hard-sm' : 'bg-white'
+                      } ${!isHost && !on ? 'opacity-60' : ''}`}
+                    >
+                      <span className="text-lg font-black leading-tight">{m.name}</span>
+                      <span className="line-clamp-2 text-xs font-bold opacity-80">{m.description}</span>
+                      <span className="mt-1 font-mono text-[11px] font-bold">
+                        {m.tileCount} 格 · {m.districtCount} 区 · {m.junctionCount} 岔路
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </Field>
+
+          {map && map.id === s.mapId && (
+            <div className="flex items-center gap-4 border-3 border-ink bg-white p-3">
+              <MiniMap map={map} cell={map.tiles.length > 90 ? 9 : 12} />
+              <div className="min-w-0 text-sm font-bold">
+                <div className="font-black">{selected?.name ?? map.name}</div>
+                <div className="mt-1 flex flex-wrap gap-1.5">
+                  {map.districts.map((d) => (
+                    <span key={d.id} className="inline-flex items-center gap-1 text-xs">
+                      <span className="h-3 w-3 border-2 border-ink" style={{ background: d.color }} />
+                      {d.name}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="grid gap-x-5 gap-y-4 md:grid-cols-2 xl:grid-cols-3">
+            <Field label="回合上限（到点比身家）">
+              <Segmented
+                value={s.turnLimit}
+                disabled={!isHost}
+                onChange={(v) => set({ turnLimit: v })}
+                options={[
+                  { value: 0, label: '不限' },
+                  { value: 20, label: '20' },
+                  { value: 30, label: '30' },
+                  { value: 45, label: '45' },
+                  { value: 60, label: '60' },
+                ]}
+              />
+            </Field>
+            <Field label="目标身家（达到即胜）">
+              <Segmented
+                value={s.goalNetWorth ?? 0}
+                disabled={!isHost}
+                onChange={(v) => set({ goalNetWorth: v })}
+                options={goalOptions(map?.rules.goalNetWorth ?? 0, s.goalNetWorth ?? 0)}
+              />
+            </Field>
+            <Field label="起始资金">
+              <Segmented
+                value={s.startingCash}
+                disabled={!isHost}
+                onChange={(v) => set({ startingCash: v })}
+                options={[1000, 1500, 2000, 3000].map((v) => ({ value: v, label: `$${v}` }))}
+              />
+            </Field>
+            <Field label="每回合限时">
+              <Segmented
+                value={s.turnTimeoutSec}
+                disabled={!isHost}
+                onChange={(v) => set({ turnTimeoutSec: v })}
+                options={[30, 45, 60, 90].map((v) => ({ value: v, label: `${v} 秒` }))}
+              />
+            </Field>
+            <Field label="拍卖方式">
+              <Segmented
+                value={s.auctionMode}
+                disabled={!isHost}
+                onChange={(v) => set({ auctionMode: v })}
+                options={[
+                  { value: 'OPEN', label: '公开竞价' },
+                  { value: 'SEALED', label: '暗拍' },
+                ]}
+              />
+            </Field>
+            <Field label="税金奖池（停休息区拿走）">
+              <Segmented
+                value={s.freeParkingJackpot}
+                disabled={!isHost}
+                onChange={(v) => set({ freeParkingJackpot: v })}
+                options={[
+                  { value: false, label: '关' },
+                  { value: true, label: '开' },
+                ]}
+              />
+            </Field>
+          </div>
+
+          <div className="mt-auto flex items-center justify-end gap-4">
+            {!isHost && <span className="font-black">等房主开始</span>}
+            {isHost && (
+              <Btn
+                tone="pink"
+                size="xl"
+                disabled={roomState.players.length < 2}
+                onClick={onStartGame}
+                className="-rotate-[1.5deg] min-w-[260px]"
+              >
+                <span className="font-display text-[36px] leading-none">
+                  {roomState.players.length < 2 ? '至少 2 人' : '开局!'}
+                </span>
+              </Btn>
+            )}
+          </div>
+        </section>
       </div>
     </div>
   );
+}
+
+/** Off, the map's recommended goal, and a few round numbers around it. */
+function goalOptions(mapGoal: number, current: number): Array<{ value: number; label: string }> {
+  const base = mapGoal > 0 ? mapGoal : 4000;
+  const values = new Set<number>([base, Math.round((base * 0.75) / 500) * 500, Math.round((base * 1.5) / 500) * 500]);
+  if (current > 0) values.add(current);
+  const sorted = [...values].filter((v) => v > 0).sort((a, b) => a - b);
+  return [
+    { value: 0, label: '不设' },
+    ...sorted.map((v) => ({ value: v, label: v === mapGoal ? `$${v.toLocaleString('en-US')} 推荐` : `$${v.toLocaleString('en-US')}` })),
+  ];
 }

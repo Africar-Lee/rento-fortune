@@ -1,8 +1,61 @@
+/* Self-hosted display fonts (no Google Fonts CDN). Body text uses system CJK fonts. */
+@import '@fontsource/archivo-black/400.css';
+@import '@fontsource/space-mono/700.css';
+@import '@fontsource/zcool-qingke-huangyou/400.css';
+@import '@fontsource/noto-serif-sc/900.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+@layer base {
+  html,
+  body {
+    background: #3a86ff;
+    color: #111111;
+  }
+  button {
+    color: inherit;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  :focus-visible {
+    outline: 3px solid #111111;
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* Brutalist press: the button sinks into its hard shadow. */
+  .press {
+    transition: transform 80ms ease-out, box-shadow 80ms ease-out;
+  }
+  .press:not(:disabled):active {
+    transform: translate(3px, 3px);
+    box-shadow: 0 0 0 #111111 !important;
+  }
+  .press:not(:disabled):hover {
+    filter: brightness(1.04);
+  }
+  .text-stroke {
+    -webkit-text-stroke: 2px #111111;
+    paint-order: stroke fill;
+  }
+}
+
 @layer utilities {
+  /* Visible but slim: tells the player there is more below without stealing width. */
+  .thin-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: #111111 transparent;
+  }
+  .thin-scrollbar::-webkit-scrollbar {
+    width: 6px;
+  }
+  .thin-scrollbar::-webkit-scrollbar-thumb {
+    background: #111111;
+  }
   .no-scrollbar::-webkit-scrollbar {
     display: none;
   }
@@ -10,14 +63,24 @@
     -ms-overflow-style: none;
     scrollbar-width: none;
   }
-}
-
-.mortgaged-stripes {
-  background-image: repeating-linear-gradient(
-    -45deg,
-    rgba(100, 116, 139, 0.18),
-    rgba(100, 116, 139, 0.18) 6px,
-    transparent 6px,
-    transparent 12px
-  );
+  .dots-pink {
+    background-color: #ff5da2;
+    background-image: radial-gradient(rgba(17, 17, 17, 0.18) 1.2px, transparent 1.6px);
+    background-size: 10px 10px;
+  }
+  .dots-paper {
+    background-color: #fff8e7;
+    background-image: radial-gradient(rgba(17, 17, 17, 0.09) 1.1px, transparent 1.5px);
+    background-size: 12px 12px;
+  }
+  .hazard {
+    background-image: repeating-linear-gradient(
+      -45deg,
+      #ffd60a 0 6px,
+      #111111 6px 12px
+    );
+  }
+  .mortgaged-stripes {
+    background-image: repeating-linear-gradient(135deg, #ffffff 0 6px, #dddddd 6px 12px);
+  }
 }

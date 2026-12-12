@@ -46,6 +46,17 @@ pm2 startup
 
 ---
 
+## 地图文件
+
+服务启动时读取 `maps/*.map.json`（Docker 镜像里是 `/app/maps`），逐个校验，校验失败的地图会在日志里打印 `[maps] skip ...` 并跳过；一张有效地图都没有时服务不会启动。
+
+- 新增或修改地图：放进 `maps/` 后先跑 `npm run map:check -- maps/xxx.map.json`，再重启服务（Docker 需重新构建镜像，或把目录挂载进容器并设 `MAPS_DIR`）。
+- `MAPS_DIR`：自定义地图目录。
+- `RENTO_DEFAULT_MAP`：新房间默认使用的地图 id，默认 `lantern-city`。
+- `/healthz` 返回的 `maps` 字段是已加载的地图数量。
+
+---
+
 ## Nginx 反向代理与 HTTPS + WebSocket 配置
 
 在服务器配置 Nginx（监听 `80/443` 端口）反向代理至本机 `127.0.0.1:3000`，确保 `Upgrade` / `Connection` 请求头正确透传以启用 Socket.IO WebSocket 长连接：

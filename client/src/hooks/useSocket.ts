@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import type {
   ChatMessage,
   ClientIntent,
+  MapSummary,
   PublicRoomState,
   RoomSettings,
 } from '@rento/shared';
+import { compileMap, type CompiledMap, type MapDef } from '@rento/shared/map';
 
 const STORAGE_KEY = 'rento_fortune_session_v1';
 
@@ -46,6 +48,8 @@ export function useSocket() {
   const [chats, setChats] = useState<ChatMessage[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
+  const [mapSummaries, setMapSummaries] = useState<MapSummary[]>([]);
+  const [mapDef, setMapDef] = useState<MapDef | null>(null);
 
   useEffect(() => {
     const socket = io({
@@ -69,6 +73,7 @@ export function useSocket() {
           if (!res?.ok) {
             saveSession(null);
             setRoomState(null);
+            setMapDef(null);
             if (res?.error) setError(res.error);
           }
         }
@@ -88,6 +93,14 @@ export function useSocket() {
       setRoomState(nextState);
     });
 
+    socket.on('maps:list', (list: MapSummary[]) => {
+      setMapSummaries(Array.isArray(list) ? list : []);
+    });
+
+    socket.on('room:map', (payload: { map: MapDef }) => {
+      if (payload?.map) setMapDef(payload.map);
+    });
+
     socket.on('chat:history', (history: ChatMessage[]) => {
       setChats(history);
     });
@@ -99,6 +112,7 @@ export function useSocket() {
     socket.on('room:kicked', (payload: { reason?: string }) => {
       saveSession(null);
       setRoomState(null);
+      setMapDef(null);
       setChats([]);
       setError(payload?.reason ?? '你已被移出房间');
     });
@@ -187,6 +201,7 @@ export function useSocket() {
     socketRef.current?.emit('room:leave');
     saveSession(null);
     setRoomState(null);
+    setMapDef(null);
     setChats([]);
   }, []);
 
@@ -243,10 +258,23 @@ export function useSocket() {
     );
   }, []);
 
+  /** The room's map, compiled once per map file. Null until `room:map` arrives. */
+  const compiled = useMemo<CompiledMap | null>(() => {
+    if (!mapDef) return null;
+    try {
+      return compileMap(mapDef);
+    } catch {
+      return null;
+    }
+  }, [mapDef]);
+
   return {
     connected,
     reconnecting,
     roomState,
+    mapDef,
+    compiled,
+    mapSummaries,
     chats,
     error,
     clearError,

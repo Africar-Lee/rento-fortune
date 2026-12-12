@@ -1,340 +1,653 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BOARD_TILES,
-  GO_REWARD,
-  JAIL_BAIL_AMOUNT,
-  JAIL_TILE_INDEX,
-} from './boardData.js';
-import {
   applyIntent,
   calculateRent,
   createInitialRoomState,
+  createPlayer,
+  exitsFrom,
+  getPlayerNetWorth,
+  hasDistrictMonopoly,
+  listMoveOptions,
+  listMoveOptionsFrom,
   sanitizeRoomState,
+  switchRoomMap,
 } from './engine.js';
+import type { EngineResult } from './types.js';
+import { compileMap } from './map/compile.js';
+import type { MapDef } from './map/types.js';
+import { validateMap } from './map/validate.js';
 import type { Player, RoomState } from './types.js';
 
-function makePlayer(id: string, name: string, isHost = false): Player {
+/**
+ * Test city: a 5×5 one-way ring (clockwise) with a two-way street across the middle row.
+ *
+ *   start  n1   n2   ch   st1
+ *   gtj                   e1
+ *   u1 ⇄  m1 ⇄ st2 ⇄ m2 ⇄ e2
+ *   fate                  tax
+ *   rest  s2  toll  s1   jail
+ *
+ * u1 and e2 are junctions (ring or cross street).
+ */
+function testMapDef(): MapDef {
+  return {
+    id: 'test-city',
+    name: '测试城',
+    rules: { startCash: 1500, passStartBonus: 200, jailBail: 50, maxJailTurns: 3 },
+    districts: [
+      { id: 'north', name: '北区', color: '#FF0000', tier: 1 },
+      { id: 'east', name: '东区', color: '#00FF00', tier: 2 },
+      { id: 'south', name: '南区', color: '#0000FF', tier: 3 },
+      { id: 'mid', name: '中区', color: '#FFFF00', tier: 4 },
+    ],
+    tiles: [
+      { id: 'start', type: 'start', at: [0, 0] },
+      { id: 'n1', type: 'property', district: 'north', name: '北一', at: [1, 0] },
+      { id: 'n2', type: 'property', district: 'north', name: '北二', at: [2, 0] },
+      { id: 'ch', type: 'chance', at: [3, 0] },
+      { id: 'st1', type: 'transit', name: '一号站', at: [4, 0] },
+      { id: 'e1', type: 'property', district: 'east', name: '东一', at: [4, 1] },
+      { id: 'e2', type: 'property', district: 'east', name: '东二', at: [4, 2] },
+      { id: 'tax', type: 'tax', at: [4, 3] },
+      { id: 'jail', type: 'jail', at: [4, 4] },
+      { id: 's1', type: 'property', district: 'south', name: '南一', at: [3, 4] },
+      { id: 'toll', type: 'toll', name: '南桥', at: [2, 4], fee: 30 },
+      { id: 's2', type: 'property', district: 'south', name: '南二', at: [1, 4] },
+      { id: 'rest', type: 'rest', at: [0, 4] },
+      { id: 'fate', type: 'fate', at: [0, 3] },
+      { id: 'u1', type: 'utility', name: '水厂', at: [0, 2] },
+      { id: 'gtj', type: 'go_to_jail', at: [0, 1] },
+      { id: 'm1', type: 'property', district: 'mid', name: '中一', at: [1, 2] },
+      { id: 'st2', type: 'transit', name: '二号站', at: [2, 2] },
+      { id: 'm2', type: 'property', district: 'mid', name: '中二', at: [3, 2] },
+    ],
+    routes: [
+      {
+        id: 'ring',
+        loop: true,
+        tiles: ['start', 'n1', 'n2', 'ch', 'st1', 'e1', 'e2', 'tax', 'jail', 's1', 'toll', 's2', 'rest', 'fate', 'u1', 'gtj'],
+      },
+      { id: 'cross', twoWay: true, tiles: ['u1', 'm1', 'st2', 'm2', 'e2'] },
+    ],
+    decks: {
+      chance: [
+        { id: 'back3', title: '倒车', text: '后退 3 格。', effect: { kind: 'move_steps', steps: -3 } },
+        {
+          id: 'to-station',
+          title: '赶车',
+          text: '前往最近的车站，有主则付双倍租金。',
+          effect: { kind: 'move_nearest', tileType: 'transit', rentMultiplier: 2 },
+        },
+        { id: 'bonus', title: '奖金', text: '领 $50。', effect: { kind: 'gain', amount: 50 } },
+      ],
+      fate: [
+        { id: 'gift', title: '红包', text: '领 $100。', effect: { kind: 'gain', amount: 100 } },
+        { id: 'fate-station', title: '换乘', text: '前往最近的车站。', effect: { kind: 'move_nearest', tileType: 'transit' } },
+        { id: 'jail-free', title: '保释卡', text: '免费出狱一次。', effect: { kind: 'jail_free' } },
+      ],
+    },
+  };
+}
+
+const MAP = compileMap(testMapDef());
+const idx = (id: string) => MAP.byId[id].index;
+
+function base(id: string, name: string, isHost = false) {
   return {
     id,
     token: `tok_${id}`,
     name,
     avatarColor: '#EF4444',
-    avatarIcon: '🚗',
+    avatarIcon: 'square',
     isAI: false,
     isHost,
     connected: true,
-    cash: 1500,
-    position: 0,
-    inJail: false,
-    jailTurns: 0,
-    getOutOfJailCards: 0,
-    bankrupt: false,
-    doublesCount: 0,
-    rolledDoublesThisTurn: false,
-    autoPilot: false,
   };
 }
 
-function setupStartedGame(
-  playerCount = 3,
-  settings?: Partial<RoomState['settings']>
-): RoomState {
-  const host = makePlayer('p1', 'Alice', true);
-  let state = createInitialRoomState('ABCD', host, settings, 1000);
-  for (let i = 2; i <= playerCount; i++) {
-    state.players.push(makePlayer(`p${i}`, `Player${i}`));
-  }
-  const res = applyIntent(state, 'p1', { type: 'START_GAME' }, {
-    now: () => 2000,
-    shuffle: (arr) => [...arr],
-  });
+function ok(res: EngineResult): RoomState {
   if (!res.ok) throw new Error(res.error);
   return res.state;
 }
 
-function stepRollAndLand(
-  state: RoomState,
-  actorId: string,
-  dice: [number, number],
-  now = 3000
-): RoomState {
-  const r1 = applyIntent(state, actorId, { type: 'ROLL_DICE' }, {
-    rollDice: () => dice,
-    now: () => now,
-  });
-  if (!r1.ok) throw new Error(r1.error);
-  let cur = r1.state;
-  let guard = 0;
-  while (cur.phase === 'MOVING' && guard < 5) {
-    const r2 = applyIntent(cur, actorId, { type: 'FINISH_MOVING' }, {
-      now: () => now + 500 + guard * 200,
-    });
-    if (!r2.ok) throw new Error(r2.error);
-    cur = r2.state;
-    guard++;
+function act(state: RoomState, actorId: string, intent: Parameters<typeof applyIntent>[3], dice?: [number, number]) {
+  return applyIntent(state, MAP, actorId, intent, { now: () => 3000, rollDice: dice ? () => dice : undefined });
+}
+
+function setupStartedGame(playerCount = 3, settings?: Partial<RoomState['settings']>): RoomState {
+  const state = createInitialRoomState('ABCD', base('p1', 'Alice', true), MAP, settings, 1000);
+  for (let i = 2; i <= playerCount; i++) {
+    state.players.push(createPlayer(MAP, base(`p${i}`, `Player${i}`), state.settings.startingCash));
+  }
+  return ok(applyIntent(state, MAP, 'p1', { type: 'START_GAME' }, { now: () => 2000, shuffle: (arr) => [...arr] }));
+}
+
+function player(state: RoomState, id: string): Player {
+  return state.players.find((p) => p.id === id)!;
+}
+
+/** Puts a player on a tile, as if they had just arrived from `cameFrom`. */
+function place(state: RoomState, id: string, tileId: string, cameFrom?: string): void {
+  const p = player(state, id);
+  p.position = idx(tileId);
+  p.trail = cameFrom ? [idx(cameFrom)] : [];
+}
+
+/** Rolls, optionally picks a destination, then resolves every move until the turn settles. */
+function roll(state: RoomState, id: string, dice: [number, number], choose?: number): RoomState {
+  let cur = ok(act(state, id, { type: 'ROLL_DICE' }, dice));
+  if (cur.phase === 'CHOOSING_PATH') {
+    if (choose === undefined) throw new Error('unexpected CHOOSING_PATH');
+    cur = ok(act(cur, id, { type: 'CHOOSE_PATH', optionIndex: choose }));
+  }
+  for (let guard = 0; cur.phase === 'MOVING' && guard < 5; guard++) {
+    cur = ok(act(cur, id, { type: 'FINISH_MOVING' }));
   }
   return cur;
 }
 
-describe('Rento Fortune Engine', () => {
-  it('validates board data integrity (40 tiles, 16+16 cards)', () => {
-    expect(BOARD_TILES).toHaveLength(40);
-    expect(BOARD_TILES.map((t) => t.index)).toEqual(
-      Array.from({ length: 40 }, (_, i) => i)
-    );
+/** Ends the current player's turn without moving (for players a test does not care about). */
+function skipTurn(state: RoomState, id: string): RoomState {
+  expect(state.players[state.currentPlayerIndex].id).toBe(id);
+  state.phase = 'TURN_END';
+  return ok(act(state, id, { type: 'END_TURN' }));
+}
+
+describe('test map', () => {
+  it('is a valid map with junctions at both ends of the cross street', () => {
+    const r = validateMap(testMapDef());
+    expect(r.issues.filter((i) => i.severity === 'error')).toEqual([]);
+    expect(MAP.byId.u1.isJunction).toBe(true);
+    expect(MAP.byId.e2.isJunction).toBe(true);
+  });
+});
+
+describe('room setup', () => {
+  it('takes starting cash and map id from the map', () => {
+    const rich = compileMap({ ...testMapDef(), rules: { startCash: 2000 } });
+    const state = createInitialRoomState('ROOM', base('p1', 'Alice', true), rich);
+    expect(state.settings.startingCash).toBe(2000);
+    expect(state.settings.mapId).toBe('test-city');
+    expect(state.settings.turnLimit).toBeGreaterThan(0);
+    expect(state.players[0].cash).toBe(2000);
+    expect(state.players[0].position).toBe(idx('start'));
+    expect(state.decks.chance).toEqual(['back3', 'to-station', 'bonus']);
+    expect(state.round).toBe(1);
+  });
+});
+
+describe('movement', () => {
+  it('pays the start bonus when passing start', () => {
+    let state = setupStartedGame(2);
+    place(state, 'p1', 'gtj', 'u1');
+    state = roll(state, 'p1', [1, 2]);
+    expect(player(state, 'p1').position).toBe(idx('n2'));
+    expect(player(state, 'p1').cash).toBe(1700);
+    expect(state.lastMove?.steps).toEqual([idx('start'), idx('n1'), idx('n2')]);
+    expect(state.lastMove?.passedGo).toBe(true);
+    expect(player(state, 'p1').trail).toEqual([idx('u1'), idx('gtj'), idx('start'), idx('n1')]);
   });
 
-  it('rewards $200 when passing GO', () => {
+  it('pays the start bonus when landing on start, and caps the trail', () => {
     let state = setupStartedGame(2);
-    state.players[0].position = 37;
-    state = stepRollAndLand(state, 'p1', [1, 3]); // 37 + 4 = 41 -> 1 (Mediterranean Ave)
-    expect(state.players[0].position).toBe(1);
-    expect(state.players[0].cash).toBe(1500 + GO_REWARD);
+    place(state, 'p1', 'fate', 'rest');
+    player(state, 'p1').trail = [...Array.from({ length: 63 }, () => idx('s2')), idx('rest')];
+    state = roll(state, 'p1', [1, 2], 0);
+    expect(player(state, 'p1').position).toBe(idx('start'));
+    expect(player(state, 'p1').cash).toBe(1700);
+    expect(player(state, 'p1').trail).toHaveLength(64);
+    expect(player(state, 'p1').trail.at(-1)).toBe(idx('gtj'));
   });
 
-  it('grants bonus roll on doubles and sends player to jail on 3 consecutive doubles', () => {
-    let state = setupStartedGame(2);
+  it('never U-turns on a two-way street', () => {
+    const state = setupStartedGame(2);
+    place(state, 'p1', 'st2', 'm1');
+    expect(listMoveOptions(state, MAP, 'p1', 2)).toEqual([
+      { to: idx('e2'), path: [idx('m2'), idx('e2')], passesStart: false, tollTotal: 0 },
+    ]);
+    // Without a trail both directions are open.
+    player(state, 'p1').trail = [];
+    expect(listMoveOptions(state, MAP, 'p1', 2).map((o) => o.to)).toEqual([idx('e2'), idx('u1')]);
 
-    // 1st double: 1+1 = 2 (Community Chest -> deterministic cc_1 MOVE_TO 0!)
-    // Use non-moving square by starting from tile 1 -> 1 + 4 = 5 (station)
-    state.players[0].position = 1;
-    state = stepRollAndLand(state, 'p1', [2, 2]); // lands on 5 (Reading Railroad)
-    expect(state.phase).toBe('ACTION_PENDING');
-    let res = applyIntent(state, 'p1', { type: 'BUY_PROPERTY' });
-    expect(res.ok).toBe(true);
-    state = res.ok ? res.state : state;
+    const moved = roll((place(state, 'p1', 'st2', 'm1'), state), 'p1', [1, 1]);
+    expect(player(moved, 'p1').position).toBe(idx('e2'));
+  });
+
+  it('allows a U-turn only when it is the only exit', () => {
+    const def = testMapDef();
+    def.tiles.push({ id: 'stub', type: 'rest', at: [1, 1] });
+    def.routes.push({ id: 'spur', twoWay: true, tiles: ['m1', 'stub'] });
+    const map = compileMap(def);
+    const stub = map.byId.stub.index;
+    const m1 = map.byId.m1.index;
+    expect(exitsFrom(map, stub, m1)).toEqual([m1]);
+    expect(exitsFrom(map, m1, stub)).toEqual([map.byId.st2.index, map.byId.u1.index]);
+  });
+
+  it('asks for a destination when a roll can end on more than one tile', () => {
+    let state = setupStartedGame(2);
+    place(state, 'p1', 'fate', 'rest');
+    state = ok(act(state, 'p1', { type: 'ROLL_DICE' }, [1, 3]));
+    expect(state.phase).toBe('CHOOSING_PATH');
+    expect(state.pendingMove?.steps).toBe(4);
+    expect(state.pendingMove?.options.map((o) => o.to)).toEqual([idx('n1'), idx('m2')]);
+    expect(state.pendingMove?.options[0]).toMatchObject({ passesStart: true, tollTotal: 0 });
+
+    expect(act(state, 'p1', { type: 'FINISH_MOVING' }).ok).toBe(false);
+    expect(act(state, 'p1', { type: 'ROLL_DICE' }).ok).toBe(false);
+    expect(act(state, 'p2', { type: 'CHOOSE_PATH', optionIndex: 1 }).ok).toBe(false);
+    expect(act(state, 'p1', { type: 'CHOOSE_PATH', optionIndex: 5 }).ok).toBe(false);
+
+    state = ok(act(state, 'p1', { type: 'CHOOSE_PATH', optionIndex: 1 }));
+    expect(state.phase).toBe('MOVING');
+    expect(state.pendingMove).toBeNull();
+    expect(state.lastMove?.steps).toEqual([idx('u1'), idx('m1'), idx('st2'), idx('m2')]);
+    state = ok(act(state, 'p1', { type: 'FINISH_MOVING' }));
+    expect(state.pendingAction).toBe('BUY_OR_AUCTION');
+    expect(state.pendingTileIndex).toBe(idx('m2'));
+    expect(player(state, 'p1').cash).toBe(1500);
+    expect(player(state, 'p1').trail).toEqual([idx('rest'), idx('fate'), idx('u1'), idx('m1'), idx('st2')]);
+  });
+
+  describe('path preference for one destination', () => {
+    /**
+     * Two five-step branches from s to m (top through a0..a3, bottom through b0..b3), and a way
+     * back m → r2 → r1 → s.
+     */
+    function diamond(opts: { start: string; tolls: string[] }) {
+      const ids = [
+        ['a0', 0, 0], ['a1', 1, 0], ['a2', 2, 0], ['a3', 3, 0],
+        ['s', 0, 1], ['r1', 1, 1], ['r2', 2, 1], ['m', 3, 1],
+        ['b0', 0, 2], ['b1', 1, 2], ['b2', 2, 2], ['b3', 3, 2],
+      ] as const;
+      const def: MapDef = {
+        id: 'diamond',
+        name: '菱形',
+        districts: [],
+        tiles: ids.map(([id, x, y]) => ({
+          id,
+          type: id === opts.start ? 'start' : opts.tolls.includes(id) ? 'toll' : 'rest',
+          at: [x, y] as [number, number],
+          ...(opts.tolls.includes(id) ? { name: '收费站', fee: 40 } : {}),
+        })),
+        routes: [
+          { id: 'top', tiles: ['s', 'a0', 'a1', 'a2', 'a3', 'm'] },
+          { id: 'bottom', tiles: ['s', 'b0', 'b1', 'b2', 'b3', 'm'] },
+          { id: 'back', tiles: ['m', 'r2', 'r1', 's'] },
+        ],
+      };
+      return compileMap(def);
+    }
+
+    it('keeps the toll-free path', () => {
+      const map = diamond({ start: 'r1', tolls: ['a2'] });
+      const options = listMoveOptionsFrom(map, map.byId.s.index, undefined, 5);
+      expect(options).toHaveLength(1);
+      expect(options[0].tollTotal).toBe(0);
+      expect(options[0].path.map((i) => map.tiles[i].id)).toEqual(['b0', 'b1', 'b2', 'b3', 'm']);
+    });
+
+    it('prefers passing start over a lower toll', () => {
+      const map = diamond({ start: 'b1', tolls: ['b2'] });
+      const [option] = listMoveOptionsFrom(map, map.byId.s.index, undefined, 5);
+      expect(option).toMatchObject({ passesStart: true, tollTotal: 40 });
+      expect(map.tiles[option.path[0]].id).toBe('b0');
+    });
+
+    it('falls back to the default order on a tie', () => {
+      const map = diamond({ start: 'r1', tolls: [] });
+      const [option] = listMoveOptionsFrom(map, map.byId.s.index, undefined, 5);
+      expect(map.tiles[option.path[0]].id).toBe('a0');
+    });
+  });
+});
+
+describe('tolls', () => {
+  it('charges a toll passed on the way', () => {
+    let state = setupStartedGame(2);
+    place(state, 'p1', 's1', 'jail');
+    state = roll(state, 'p1', [1, 2]);
+    expect(player(state, 'p1').position).toBe(idx('rest'));
+    expect(player(state, 'p1').cash).toBe(1470);
     expect(state.phase).toBe('TURN_END');
+  });
 
-    // End turn grants bonus roll because of doubles
-    res = applyIntent(state, 'p1', { type: 'END_TURN' });
-    expect(res.ok).toBe(true);
-    state = res.ok ? res.state : state;
+  it('charges a toll landed on, into the pot when the jackpot rule is on', () => {
+    let state = setupStartedGame(2, { freeParkingJackpot: true });
+    place(state, 'p1', 'jail', 'tax');
+    state = roll(state, 'p1', [1, 1]);
+    expect(player(state, 'p1').position).toBe(idx('toll'));
+    expect(player(state, 'p1').cash).toBe(1470);
+    expect(state.freeParkingPot).toBe(30);
+  });
+
+  it('turns an unpaid toll into a debt, then resolves the landing', () => {
+    let state = setupStartedGame(2);
+    const mortgage = Math.floor(MAP.byId.n1.price! / 2);
+    state.properties[idx('n1')] = { ownerId: 'p1', houses: 0, mortgaged: false };
+    player(state, 'p1').cash = 10;
+    place(state, 'p1', 's1', 'jail');
+
+    state = ok(act(state, 'p1', { type: 'ROLL_DICE' }, [1, 3]));
+    expect(player(state, 'p1').position).toBe(idx('fate'));
+    expect(state.phase).toBe('ACTION_PENDING');
+    expect(state.pendingAction).toBe('DEBT_SETTLEMENT');
+    expect(state.debt).toMatchObject({ creditorId: 'BANK', amount: 30, postDebtTransition: 'RESOLVE_LANDING' });
+    expect(act(state, 'p1', { type: 'SETTLE_DEBT' }).ok).toBe(false);
+
+    state = ok(act(state, 'p1', { type: 'MORTGAGE_PROPERTY', tileIndex: idx('n1') }));
+    state = ok(act(state, 'p1', { type: 'SETTLE_DEBT' }));
+    expect(state.lastCard?.id).toBe('gift');
+    expect(player(state, 'p1').cash).toBe(10 + mortgage - 30 + 100);
+    expect(state.phase).toBe('TURN_END');
+  });
+});
+
+describe('cards', () => {
+  it('walks back along the trail for a negative move_steps', () => {
+    let state = setupStartedGame(2);
+    place(state, 'p1', 'start', 'gtj');
+    state = ok(act(state, 'p1', { type: 'ROLL_DICE' }, [1, 2]));
+    state = ok(act(state, 'p1', { type: 'FINISH_MOVING' }));
+    expect(state.lastCard?.id).toBe('back3');
+    expect(state.phase).toBe('MOVING');
+    expect(state.lastMove?.steps).toEqual([idx('n2'), idx('n1'), idx('start')]);
+    expect(state.lastMove?.passedGo).toBe(false);
+    expect(player(state, 'p1').position).toBe(idx('start'));
+    expect(player(state, 'p1').trail).toEqual([idx('gtj')]);
+
+    state = ok(act(state, 'p1', { type: 'FINISH_MOVING' }));
+    expect(state.phase).toBe('TURN_END');
+    expect(player(state, 'p1').cash).toBe(1500);
+  });
+
+  it('move_nearest takes the shortest way through junctions', () => {
+    let state = setupStartedGame(2);
+    state.decks.fate = ['fate-station', 'gift', 'jail-free'];
+    place(state, 'p1', 'toll', 's1');
+    state = roll(state, 'p1', [1, 2]);
+    expect(state.lastCard?.id).toBe('fate-station');
+    expect(state.lastMove?.steps).toEqual([idx('u1'), idx('m1'), idx('st2')]);
+    expect(state.pendingAction).toBe('BUY_OR_AUCTION');
+    expect(state.pendingTileIndex).toBe(idx('st2'));
+  });
+
+  it('move_nearest applies its rent multiplier on an owned tile', () => {
+    let state = setupStartedGame(2);
+    state.decks.chance = ['to-station', 'back3', 'bonus'];
+    state.properties[idx('st1')] = { ownerId: 'p2', houses: 0, mortgaged: false };
+    place(state, 'p1', 'start', 'gtj');
+    state = roll(state, 'p1', [1, 2]);
+    const rent = MAP.byId.st1.rent![0] * 2;
+    expect(player(state, 'p1').position).toBe(idx('st1'));
+    expect(player(state, 'p1').cash).toBe(1500 - rent);
+    expect(player(state, 'p2').cash).toBe(1500 + rent);
+  });
+});
+
+describe('dice and jail', () => {
+  it('grants a bonus roll on doubles and jails on the third double', () => {
+    let state = setupStartedGame(2);
+    state = roll(state, 'p1', [2, 2]);
+    expect(player(state, 'p1').position).toBe(idx('st1'));
+    state = ok(act(state, 'p1', { type: 'BUY_PROPERTY' }));
+    state = ok(act(state, 'p1', { type: 'END_TURN' }));
     expect(state.phase).toBe('ROLLING');
     expect(state.currentPlayerIndex).toBe(0);
-    expect(state.players[0].doublesCount).toBe(1);
+    expect(player(state, 'p1').doublesCount).toBe(1);
 
-    // 2nd double: 5 + 6 = 11 (St. Charles)
-    state = stepRollAndLand(state, 'p1', [3, 3]);
-    res = applyIntent(state, 'p1', { type: 'BUY_PROPERTY' });
-    state = res.ok ? res.state : state;
-    res = applyIntent(state, 'p1', { type: 'END_TURN' });
-    state = res.ok ? res.state : state;
-    expect(state.phase).toBe('ROLLING');
-    expect(state.players[0].doublesCount).toBe(2);
+    state = roll(state, 'p1', [1, 1]);
+    expect(player(state, 'p1').position).toBe(idx('e2'));
+    state = ok(act(state, 'p1', { type: 'BUY_PROPERTY' }));
+    state = ok(act(state, 'p1', { type: 'END_TURN' }));
+    expect(player(state, 'p1').doublesCount).toBe(2);
 
-    // 3rd double: straight to Jail!
-    const r3 = applyIntent(state, 'p1', { type: 'ROLL_DICE' }, {
-      rollDice: () => [4, 4],
-    });
-    expect(r3.ok).toBe(true);
-    if (r3.ok) {
-      expect(r3.state.players[0].inJail).toBe(true);
-      expect(r3.state.players[0].position).toBe(JAIL_TILE_INDEX);
-      expect(r3.state.players[0].doublesCount).toBe(0);
-      expect(r3.state.phase).toBe('TURN_END');
-    }
+    state = ok(act(state, 'p1', { type: 'ROLL_DICE' }, [4, 4]));
+    expect(player(state, 'p1').inJail).toBe(true);
+    expect(player(state, 'p1').position).toBe(idx('jail'));
+    expect(player(state, 'p1').trail).toEqual([]);
+    expect(player(state, 'p1').doublesCount).toBe(0);
+    expect(state.phase).toBe('TURN_END');
   });
 
-  it('handles jail escape via doubles, bail, jail card, and 3rd-turn forced bail with debt', () => {
+  it('pays bail or uses a jail card', () => {
     let state = setupStartedGame(2);
-    state.players[0].inJail = true;
-    state.players[0].position = JAIL_TILE_INDEX;
+    const p1 = player(state, 'p1');
+    p1.inJail = true;
+    p1.position = idx('jail');
+    state = ok(act(state, 'p1', { type: 'PAY_JAIL_BAIL' }));
+    expect(player(state, 'p1')).toMatchObject({ inJail: false, cash: 1450 });
 
-    // Fail 1st & 2nd turn
-    state = stepRollAndLand(state, 'p1', [1, 2]);
-    expect(state.players[0].inJail).toBe(true);
-    expect(state.players[0].jailTurns).toBe(1);
-    state = (applyIntent(state, 'p1', { type: 'END_TURN' }) as { ok: true; state: RoomState }).state;
-    // p2 turn
-    state = stepRollAndLand(state, 'p2', [1, 3]); // tax $200
-    state = (applyIntent(state, 'p2', { type: 'END_TURN' }) as { ok: true; state: RoomState }).state;
-
-    // p1 fail 2nd turn
-    state = stepRollAndLand(state, 'p1', [2, 5]);
-    expect(state.players[0].jailTurns).toBe(2);
-    state = (applyIntent(state, 'p1', { type: 'END_TURN' }) as { ok: true; state: RoomState }).state;
-    state = stepRollAndLand(state, 'p2', [1, 3]); // lands on 8 (Vermont)
-    if (state.pendingAction === 'BUY_OR_AUCTION') {
-      state = (applyIntent(state, 'p2', { type: 'BUY_PROPERTY' }) as { ok: true; state: RoomState }).state;
-    }
-    state = (applyIntent(state, 'p2', { type: 'END_TURN' }) as { ok: true; state: RoomState }).state;
-
-    // p1 has only $20 cash on 3rd turn -> enters DEBT_SETTLEMENT for $50 bail, sells mortgage to pay & resumes movement!
-    state.players[0].cash = 20;
-    state.properties[1] = { ownerId: 'p1', houses: 0, mortgaged: false }; // mortgage value $30
-    const r3 = applyIntent(state, 'p1', { type: 'ROLL_DICE' }, { rollDice: () => [2, 3] });
-    expect(r3.ok).toBe(true);
-    if (!r3.ok) return;
-    expect(r3.state.pendingAction).toBe('DEBT_SETTLEMENT');
-
-    const m = applyIntent(r3.state, 'p1', { type: 'MORTGAGE_PROPERTY', tileIndex: 1 });
-    expect(m.ok).toBe(true);
-    if (!m.ok) return;
-    expect(m.state.players[0].cash).toBe(50);
-
-    const settled = applyIntent(m.state, 'p1', { type: 'SETTLE_DEBT' });
-    expect(settled.ok).toBe(true);
-    if (!settled.ok) return;
-    expect(settled.state.players[0].inJail).toBe(false);
-    expect(settled.state.players[0].position).toBe(15); // 10 + 5
-    expect(settled.state.phase).toBe('MOVING');
+    player(state, 'p1').inJail = true;
+    expect(act(state, 'p1', { type: 'USE_JAIL_CARD' }).ok).toBe(false);
+    player(state, 'p1').getOutOfJailCards = 1;
+    state = ok(act(state, 'p1', { type: 'USE_JAIL_CARD' }));
+    expect(player(state, 'p1')).toMatchObject({ inJail: false, getOutOfJailCards: 0 });
   });
 
-  it('prevents jailed owner from collecting rent', () => {
+  it('forces bail on the last jail turn, through a debt when cash is short', () => {
+    let state = setupStartedGame(2);
+    const p1 = player(state, 'p1');
+    p1.inJail = true;
+    p1.position = idx('jail');
+
+    state = roll(state, 'p1', [1, 2]);
+    expect(player(state, 'p1')).toMatchObject({ inJail: true, jailTurns: 1 });
+    state = ok(act(state, 'p1', { type: 'END_TURN' }));
+    state = skipTurn(state, 'p2');
+    state = roll(state, 'p1', [2, 5]);
+    expect(player(state, 'p1').jailTurns).toBe(2);
+    state = ok(act(state, 'p1', { type: 'END_TURN' }));
+    state = skipTurn(state, 'p2');
+
+    // Third failure: bail is due but cash is short, so it becomes a debt that resumes the move.
+    const mortgage = Math.floor(MAP.byId.n1.price! / 2) + Math.floor(MAP.byId.n2.price! / 2);
+    player(state, 'p1').cash = 49;
+    state.properties[idx('n1')] = { ownerId: 'p1', houses: 0, mortgaged: false };
+    state.properties[idx('n2')] = { ownerId: 'p1', houses: 0, mortgaged: false };
+    state = ok(act(state, 'p1', { type: 'ROLL_DICE' }, [2, 3]));
+    expect(state.debt).toMatchObject({ amount: 50, postDebtTransition: 'RESUME_JAIL_MOVE', resumeDice: [2, 3] });
+
+    state = ok(act(state, 'p1', { type: 'MORTGAGE_PROPERTY', tileIndex: idx('n1') }));
+    state = ok(act(state, 'p1', { type: 'MORTGAGE_PROPERTY', tileIndex: idx('n2') }));
+    state = ok(act(state, 'p1', { type: 'SETTLE_DEBT' }));
+    // The resumed five steps from jail pass the 30 toll and stop on fate.
+    expect(player(state, 'p1').inJail).toBe(false);
+    expect(player(state, 'p1').position).toBe(idx('fate'));
+    expect(player(state, 'p1').cash).toBe(49 + mortgage - 50 - 30);
+    expect(state.phase).toBe('MOVING');
+  });
+});
+
+describe('rent and districts', () => {
+  it('doubles base rent for a district monopoly', () => {
     const state = setupStartedGame(2);
-    state.properties[1] = { ownerId: 'p2', houses: 0, mortgaged: false };
-    state.players[1].inJail = true;
-    const rent = calculateRent(state, 1, 7);
+    state.properties[idx('n1')] = { ownerId: 'p2', houses: 0, mortgaged: false };
+    const base = MAP.byId.n1.rent![0];
+    expect(calculateRent(state, MAP, idx('n1'), 7).amount).toBe(base);
+    expect(hasDistrictMonopoly(state, MAP, 'north', 'p2')).toBe(false);
+    state.properties[idx('n2')] = { ownerId: 'p2', houses: 0, mortgaged: false };
+    expect(hasDistrictMonopoly(state, MAP, 'north', 'p2')).toBe(true);
+    expect(calculateRent(state, MAP, idx('n1'), 7).amount).toBe(base * 2);
+  });
+
+  it('prevents a jailed owner from collecting rent', () => {
+    const state = setupStartedGame(2);
+    state.properties[idx('n1')] = { ownerId: 'p2', houses: 0, mortgaged: false };
+    player(state, 'p2').inJail = true;
+    const rent = calculateRent(state, MAP, idx('n1'), 7);
     expect(rent.amount).toBe(0);
     expect(rent.reason).toContain('服刑');
   });
 
-  it('triggers open auction when declining property and awards highest bidder', () => {
-    let state = setupStartedGame(3);
-    state = stepRollAndLand(state, 'p1', [1, 2]); // tile 3 ($60)
-    expect(state.pendingAction).toBe('BUY_OR_AUCTION');
+  it('enforces even building per district, selling, mortgage 50% and redemption +10%', () => {
+    let state = setupStartedGame(2);
+    state.properties[idx('e1')] = { ownerId: 'p1', houses: 0, mortgaged: false };
+    expect(act(state, 'p1', { type: 'BUILD_HOUSE', tileIndex: idx('e1') }).ok).toBe(false);
 
-    let res = applyIntent(state, 'p1', { type: 'DECLINE_PROPERTY' });
-    expect(res.ok).toBe(true);
-    state = (res as { ok: true; state: RoomState }).state;
+    state.properties[idx('n1')] = { ownerId: 'p1', houses: 0, mortgaged: false };
+    state.properties[idx('n2')] = { ownerId: 'p1', houses: 0, mortgaged: false };
+    state = ok(act(state, 'p1', { type: 'BUILD_HOUSE', tileIndex: idx('n1') }));
+    expect(act(state, 'p1', { type: 'BUILD_HOUSE', tileIndex: idx('n1') }).ok).toBe(false);
+    state = ok(act(state, 'p1', { type: 'BUILD_HOUSE', tileIndex: idx('n2') }));
+    expect(act(state, 'p1', { type: 'MORTGAGE_PROPERTY', tileIndex: idx('n1') }).ok).toBe(false);
+
+    state = ok(act(state, 'p1', { type: 'SELL_HOUSE', tileIndex: idx('n1') }));
+    state = ok(act(state, 'p1', { type: 'SELL_HOUSE', tileIndex: idx('n2') }));
+
+    const price = MAP.byId.n1.price!;
+    const before = player(state, 'p1').cash;
+    state = ok(act(state, 'p1', { type: 'MORTGAGE_PROPERTY', tileIndex: idx('n1') }));
+    expect(player(state, 'p1').cash).toBe(before + Math.floor(price / 2));
+    state = ok(act(state, 'p1', { type: 'UNMORTGAGE_PROPERTY', tileIndex: idx('n1') }));
+    expect(player(state, 'p1').cash).toBe(before + Math.floor(price / 2) - Math.ceil((price / 2) * 1.1));
+  });
+});
+
+describe('auctions', () => {
+  it('runs an open auction when the property is declined', () => {
+    let state = setupStartedGame(3);
+    place(state, 'p1', 'gtj', 'u1');
+    state = roll(state, 'p1', [1, 2]);
+    expect(state.pendingAction).toBe('BUY_OR_AUCTION');
+    state = ok(act(state, 'p1', { type: 'DECLINE_PROPERTY' }));
     expect(state.phase).toBe('AUCTION');
 
-    // p2 bids 35, p3 bids 45, p1 passes, p2 passes -> p3 auto wins!
-    state = (applyIntent(state, 'p2', { type: 'PLACE_BID', amount: 35 }) as { ok: true; state: RoomState }).state;
-    state = (applyIntent(state, 'p3', { type: 'PLACE_BID', amount: 45 }) as { ok: true; state: RoomState }).state;
-    state = (applyIntent(state, 'p1', { type: 'PASS_AUCTION' }) as { ok: true; state: RoomState }).state;
-    state = (applyIntent(state, 'p2', { type: 'PASS_AUCTION' }) as { ok: true; state: RoomState }).state;
-
+    state = ok(act(state, 'p2', { type: 'PLACE_BID', amount: 35 }));
+    state = ok(act(state, 'p3', { type: 'PLACE_BID', amount: 45 }));
+    state = ok(act(state, 'p1', { type: 'PASS_AUCTION' }));
+    state = ok(act(state, 'p2', { type: 'PASS_AUCTION' }));
     expect(state.phase).toBe('TURN_END');
-    expect(state.properties[3]?.ownerId).toBe('p3');
-    expect(state.players[2].cash).toBe(1500 - 45);
+    expect(state.properties[idx('n2')]?.ownerId).toBe('p3');
+    expect(player(state, 'p3').cash).toBe(1455);
   });
 
-  it('supports sealed auction and hides sealed bids in sanitized state', () => {
+  it('runs a sealed auction and hides sealed bids from clients', () => {
     let state = setupStartedGame(2, { auctionMode: 'SEALED' });
-    state = stepRollAndLand(state, 'p1', [1, 2]); // tile 3
-    state = (applyIntent(state, 'p1', { type: 'DECLINE_PROPERTY' }) as { ok: true; state: RoomState }).state;
-
-    state = (applyIntent(state, 'p1', { type: 'PLACE_BID', amount: 40 }) as { ok: true; state: RoomState }).state;
+    place(state, 'p1', 'gtj', 'u1');
+    state = roll(state, 'p1', [1, 2]);
+    state = ok(act(state, 'p1', { type: 'DECLINE_PROPERTY' }));
+    state = ok(act(state, 'p1', { type: 'PLACE_BID', amount: 40 }));
     const pub = sanitizeRoomState(state, 'p2');
     expect((pub.auction as Record<string, unknown>)['sealedBids']).toBeUndefined();
     expect(pub.auction?.sealedSubmittedIds).toEqual(['p1']);
+    expect((pub.players[0] as Record<string, unknown>)['token']).toBeUndefined();
 
-    state = (applyIntent(state, 'p2', { type: 'PLACE_BID', amount: 55 }) as { ok: true; state: RoomState }).state;
+    state = ok(act(state, 'p2', { type: 'PLACE_BID', amount: 55 }));
     expect(state.phase).toBe('TURN_END');
-    expect(state.properties[3]?.ownerId).toBe('p2');
-    expect(state.players[1].cash).toBe(1500 - 55);
+    expect(state.properties[idx('n2')]?.ownerId).toBe('p2');
+    expect(player(state, 'p2').cash).toBe(1445);
   });
+});
 
-  it('enforces uniform house building, selling, mortgage 50%, and unmortgage +10% interest', () => {
+describe('trades, debt and game end', () => {
+  it('handles a counter-offer and returns to the previous phase', () => {
     let state = setupStartedGame(2);
-    state.properties[1] = { ownerId: 'p1', houses: 0, mortgaged: false };
-    state.properties[3] = { ownerId: 'p1', houses: 0, mortgaged: false };
+    state.properties[idx('n1')] = { ownerId: 'p1', houses: 0, mortgaged: false };
+    state.properties[idx('e1')] = { ownerId: 'p2', houses: 0, mortgaged: false };
+    player(state, 'p1').getOutOfJailCards = 1;
 
-    // Build on 1 -> ok
-    let res = applyIntent(state, 'p1', { type: 'BUILD_HOUSE', tileIndex: 1 });
-    expect(res.ok).toBe(true);
-    state = (res as { ok: true; state: RoomState }).state;
-
-    // Build second house on 1 before building on 3 -> must fail (uniform rule)
-    res = applyIntent(state, 'p1', { type: 'BUILD_HOUSE', tileIndex: 1 });
-    expect(res.ok).toBe(false);
-
-    // Build on 3 -> ok
-    res = applyIntent(state, 'p1', { type: 'BUILD_HOUSE', tileIndex: 3 });
-    expect(res.ok).toBe(true);
-    state = (res as { ok: true; state: RoomState }).state;
-
-    // Cannot mortgage while houses exist in group
-    res = applyIntent(state, 'p1', { type: 'MORTGAGE_PROPERTY', tileIndex: 1 });
-    expect(res.ok).toBe(false);
-
-    // Sell both houses (refund 25 each)
-    state = (applyIntent(state, 'p1', { type: 'SELL_HOUSE', tileIndex: 1 }) as { ok: true; state: RoomState }).state;
-    state = (applyIntent(state, 'p1', { type: 'SELL_HOUSE', tileIndex: 3 }) as { ok: true; state: RoomState }).state;
-
-    // Mortgage tile 1 (+$30), unmortgage (-$33)
-    const cashBeforeMortgage = state.players[0].cash;
-    state = (applyIntent(state, 'p1', { type: 'MORTGAGE_PROPERTY', tileIndex: 1 }) as { ok: true; state: RoomState }).state;
-    expect(state.players[0].cash).toBe(cashBeforeMortgage + 30);
-
-    state = (applyIntent(state, 'p1', { type: 'UNMORTGAGE_PROPERTY', tileIndex: 1 }) as { ok: true; state: RoomState }).state;
-    expect(state.players[0].cash).toBe(cashBeforeMortgage + 30 - 33);
-  });
-
-  it('handles multi-asset trade and counter-offers while preserving returnPhase', () => {
-    let state = setupStartedGame(2);
-    state.properties[1] = { ownerId: 'p1', houses: 0, mortgaged: false };
-    state.properties[3] = { ownerId: 'p2', houses: 0, mortgaged: false };
-    state.players[0].getOutOfJailCards = 1;
-
-    let res = applyIntent(state, 'p1', {
-      type: 'PROPOSE_TRADE',
-      draft: {
-        responderId: 'p2',
-        offerCash: 100,
-        offerProperties: [],
-        offerJailCards: 1,
-        requestCash: 0,
-        requestProperties: [3],
-        requestJailCards: 0,
-      },
-    });
-    expect(res.ok).toBe(true);
-    state = (res as { ok: true; state: RoomState }).state;
+    state = ok(
+      act(state, 'p1', {
+        type: 'PROPOSE_TRADE',
+        draft: { responderId: 'p2', offerCash: 100, offerProperties: [], offerJailCards: 1, requestCash: 0, requestProperties: [idx('e1')], requestJailCards: 0 },
+      })
+    );
     expect(state.phase).toBe('TRADING');
-
-    // p2 counters asking for $150 instead of $100
-    res = applyIntent(state, 'p2', {
-      type: 'COUNTER_TRADE',
-      draft: {
-        responderId: 'p1',
-        offerCash: 0,
-        offerProperties: [3],
-        offerJailCards: 0,
-        requestCash: 150,
-        requestProperties: [],
-        requestJailCards: 1,
-      },
-    });
-    expect(res.ok).toBe(true);
-    state = (res as { ok: true; state: RoomState }).state;
+    state = ok(
+      act(state, 'p2', {
+        type: 'COUNTER_TRADE',
+        draft: { responderId: 'p1', offerCash: 0, offerProperties: [idx('e1')], offerJailCards: 0, requestCash: 150, requestProperties: [], requestJailCards: 1 },
+      })
+    );
     expect(state.trade?.round).toBe(2);
-    expect(state.trade?.responderId).toBe('p1');
-
-    // p1 accepts counter-offer
-    res = applyIntent(state, 'p1', { type: 'ACCEPT_TRADE' });
-    expect(res.ok).toBe(true);
-    state = (res as { ok: true; state: RoomState }).state;
+    state = ok(act(state, 'p1', { type: 'ACCEPT_TRADE' }));
     expect(state.phase).toBe('ROLLING');
-    expect(state.properties[3]?.ownerId).toBe('p1');
-    expect(state.players[0].cash).toBe(1350);
-    expect(state.players[1].cash).toBe(1650);
-    expect(state.players[1].getOutOfJailCards).toBe(1);
+    expect(state.properties[idx('e1')]?.ownerId).toBe('p1');
+    expect(player(state, 'p1').cash).toBe(1350);
+    expect(player(state, 'p2')).toMatchObject({ cash: 1650, getOutOfJailCards: 1 });
   });
 
-  it('handles debt settlement and bankruptcy to creditor -> GAME_OVER', () => {
+  it('ends the game when a debtor goes bankrupt to a creditor', () => {
     let state = setupStartedGame(2);
-    // p2 owns Boardwalk (39) with a Hotel (rent $2000) and Park Place (37)
-    state.properties[37] = { ownerId: 'p2', houses: 5, mortgaged: false };
-    state.properties[39] = { ownerId: 'p2', houses: 5, mortgaged: false };
-    state.properties[1] = { ownerId: 'p1', houses: 0, mortgaged: false };
-    state.players[0].cash = 100;
-    state.players[0].position = 35;
+    state.properties[idx('e1')] = { ownerId: 'p2', houses: 5, mortgaged: false };
+    state.properties[idx('e2')] = { ownerId: 'p2', houses: 5, mortgaged: false };
+    state.properties[idx('n1')] = { ownerId: 'p1', houses: 0, mortgaged: false };
+    player(state, 'p1').cash = 100;
+    place(state, 'p1', 'ch', 'n2');
 
-    state = stepRollAndLand(state, 'p1', [1, 3]); // lands on 39 ($2000 rent)
-    expect(state.phase).toBe('ACTION_PENDING');
-    expect(state.pendingAction).toBe('DEBT_SETTLEMENT');
+    state = roll(state, 'p1', [1, 2]);
+    expect(player(state, 'p1').position).toBe(idx('e2'));
     expect(state.debt?.creditorId).toBe('p2');
 
-    // p1 declares bankruptcy -> p2 gets p1's cash + tile 1, game over!
-    const res = applyIntent(state, 'p1', { type: 'DECLARE_BANKRUPTCY' });
-    expect(res.ok).toBe(true);
-    if (!res.ok) return;
-    expect(res.state.phase).toBe('GAME_OVER');
-    expect(res.state.winnerId).toBe('p2');
-    expect(res.state.players[0].bankrupt).toBe(true);
-    expect(res.state.properties[1]?.ownerId).toBe('p2');
-    expect(res.state.players[1].cash).toBe(1600);
+    state = ok(act(state, 'p1', { type: 'DECLARE_BANKRUPTCY' }));
+    expect(state.phase).toBe('GAME_OVER');
+    expect(state.winnerId).toBe('p2');
+    expect(player(state, 'p1').bankrupt).toBe(true);
+    expect(state.properties[idx('n1')]?.ownerId).toBe('p2');
+    expect(player(state, 'p2').cash).toBe(1600);
+  });
+
+  it('ends at the round limit and crowns the highest net worth', () => {
+    let state = setupStartedGame(2, { turnLimit: 2 });
+    player(state, 'p2').cash = 1000;
+    state.properties[idx('m1')] = { ownerId: 'p2', houses: 0, mortgaged: false };
+    state.properties[idx('m2')] = { ownerId: 'p2', houses: 0, mortgaged: true };
+    // Asset value: full price for m1, half for the mortgaged m2.
+    const p2Worth = 1000 + MAP.byId.m1.price! + Math.floor(MAP.byId.m2.price! / 2);
+    expect(getPlayerNetWorth(state, MAP, 'p2')).toBe(p2Worth);
+    // p2 is behind p1 (1500) only if the lots are worth less than 500; make sure p2 leads.
+    player(state, 'p1').cash = p2Worth - 1;
+
+    state = skipTurn(state, 'p1');
+    expect(state.round).toBe(1);
+    state = skipTurn(state, 'p2');
+    expect(state.round).toBe(2);
+    state = skipTurn(state, 'p1');
+    state = skipTurn(state, 'p2');
+    expect(state.phase).toBe('GAME_OVER');
+    expect(state.winnerId).toBe('p2');
+    expect(state.round).toBe(2);
+    expect(state.logs.at(-1)?.type).toBe('WIN');
+  });
+
+  it('never ends on rounds when the limit is 0', () => {
+    let state = setupStartedGame(2, { turnLimit: 0 });
+    for (let i = 0; i < 10; i++) {
+      state = skipTurn(state, 'p1');
+      state = skipTurn(state, 'p2');
+    }
+    expect(state.phase).toBe('ROLLING');
+    expect(state.round).toBe(11);
+  });
+
+  it('crowns a player who ends their own turn at the net-worth goal', () => {
+    let state = setupStartedGame(2, { turnLimit: 0, goalNetWorth: 2000 });
+    // p2 is over the goal, but only their own turn end counts.
+    player(state, 'p2').cash = 2500;
+    state = skipTurn(state, 'p1');
+    expect(state.phase).toBe('ROLLING');
+    // Houses count at cost, so building does not move a player away from the goal.
+    player(state, 'p2').cash = 1900;
+    state.properties[idx('m1')] = { ownerId: 'p2', houses: 1, mortgaged: false };
+    const worth = 1900 + MAP.byId.m1.price! + MAP.byId.m1.houseCost!;
+    expect(getPlayerNetWorth(state, MAP, 'p2')).toBe(worth);
+    state = skipTurn(state, 'p2');
+    expect(state.phase).toBe('GAME_OVER');
+    expect(state.winnerId).toBe('p2');
+    expect(state.logs.at(-1)?.message).toContain('目标');
+  });
+
+  it('takes the goal from the map and follows it across a map switch', () => {
+    const def = testMapDef();
+    const goalMap = compileMap({ ...def, id: 'goal-map', rules: { ...def.rules, goalNetWorth: 4000 } });
+    const state = createInitialRoomState('ABCD', base('p1', 'Alice', true), MAP, undefined, 1000);
+    expect(state.settings.goalNetWorth ?? 0).toBe(0);
+    switchRoomMap(state, goalMap, MAP);
+    expect(state.settings.goalNetWorth).toBe(4000);
+    // A goal the host set by hand survives a switch.
+    state.settings.goalNetWorth = 5000;
+    switchRoomMap(state, MAP, goalMap);
+    expect(state.settings.goalNetWorth).toBe(5000);
   });
 });

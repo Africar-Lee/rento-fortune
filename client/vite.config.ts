@@ -8,9 +8,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export default defineConfig({
   plugins: [react()],
   resolve: {
-    alias: {
-      '@rento/shared': path.resolve(__dirname, '../shared/index.ts'),
-    },
+    // The client imports types from '@rento/shared' and runtime map helpers from
+    // '@rento/shared/map', so the browser bundle never pulls in the server engine.
+    alias: [
+      { find: /^@rento\/shared\/map$/, replacement: path.resolve(__dirname, '../shared/map/index.ts') },
+      { find: /^@rento\/shared$/, replacement: path.resolve(__dirname, '../shared/index.ts') },
+    ],
   },
   server: {
     port: 5173,

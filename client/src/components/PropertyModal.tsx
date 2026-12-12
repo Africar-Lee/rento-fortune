@@ -1,173 +1,126 @@
-import { Building2, Home, X } from 'lucide-react';
+import type { ClientIntent, PublicRoomState } from '@rento/shared';
+import type { CompiledMap } from '@rento/shared/map';
+import { formatMoney } from '../lib/theme';
 import {
-  COLOR_GROUP_HEX,
-  COLOR_GROUP_NAMES,
-  getTile,
-  hasColorMonopoly,
-} from '@rento/shared';
-import type { ClientIntent, PublicRoomState, RoomState } from '@rento/shared';
-
-interface PropertyModalProps {
-  roomState: PublicRoomState;
-  isOpen: boolean;
-  onClose: () => void;
-  onIntent: (intent: ClientIntent) => void;
-}
+  districtColor,
+  districtHasHouses,
+  districtHasMortgage,
+  hasDistrictMonopoly,
+  managePerms,
+  mortgageValue,
+  ownedTileIndices,
+  redeemCost,
+} from '../lib/rules';
+import { Btn, Modal } from './ui';
 
 export function PropertyModal({
-  roomState,
+  state,
+  map,
   isOpen,
   onClose,
   onIntent,
-}: PropertyModalProps) {
+}: {
+  state: PublicRoomState;
+  map: CompiledMap;
+  isOpen: boolean;
+  onClose: () => void;
+  onIntent: (intent: ClientIntent) => void;
+}) {
   if (!isOpen) return null;
+  const me = state.players.find((p) => p.id === state.youPlayerId);
+  if (!me) return null;
+  const perms = managePerms(state, me.id);
+  const mine = ownedTileIndices(state, me.id);
 
-  const me = roomState.players.find((p) => p.id === roomState.youPlayerId);
-  const current = roomState.players[roomState.currentPlayerIndex];
-  const isMyTurn = Boolean(me && current && me.id === current.id);
-  const inDebt =
-    roomState.phase === 'ACTION_PENDING' &&
-    roomState.pendingAction === 'DEBT_SETTLEMENT' &&
-    roomState.debt?.debtorId === me?.id;
-
-  const canBuildOrRedeem =
-    isMyTurn && (roomState.phase === 'ROLLING' || roomState.phase === 'TURN_END');
-  const canLiquidate = canBuildOrRedeem || inDebt;
-
-  const myTiles = Object.entries(roomState.properties)
-    .filter(([, own]) => own.ownerId === me?.id)
-    .map(([idxStr, own]) => ({ tile: getTile(Number(idxStr)), own }))
-    .sort((a, b) => a.tile.index - b.tile.index);
+  // Group by district, in map order; transit and utilities at the end.
+  const groups = new Map<string, number[]>();
+  for (const idx of mine) {
+    const t = map.tiles[idx];
+    const key = t?.district ?? `~${t?.type ?? 'other'}`;
+    groups.set(key, [...(groups.get(key) ?? []), idx]);
+  }
+  const order = [...map.districts.map((d) => d.id), '~transit', '~utility'];
+  const keys = [...groups.keys()].sort((a, b) => order.indexOf(a) - order.indexOf(b));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center sm:p-4">
-      <div className="flex max-h-[86vh] w-full max-w-xl flex-col rounded-t-3xl border border-slate-700 bg-slate-900 shadow-2xl sm:rounded-3xl">
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
-          <div className="flex items-center gap-2">
-            <Building2 className="h-5 w-5 text-emerald-400" />
-            <div>
-              <h3 className="text-base font-extrabold text-white">我的地产与建筑管理</h3>
-              <p className="text-[11px] text-slate-400">
-                当前现金：<span className="font-mono font-bold text-emerald-400">${me?.cash ?? 0}</span> · 共{' '}
-                {myTiles.length} 块地产
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="flex-1 space-y-2.5 overflow-y-auto p-4">
-          {myTiles.length === 0 ? (
-            <div className="py-12 text-center text-sm text-slate-500">
-              你还没有购入任何地产。踩到无主地产或参与拍卖即可扩充版图！
-            </div>
-          ) : (
-            myTiles.map(({ tile, own }) => {
-              const hasMonopoly =
-                me && tile.colorGroup
-                  ? hasColorMonopoly(roomState as RoomState, me.id, tile.colorGroup)
-                  : false;
-              const mortgageGain = Math.floor((tile.price ?? 0) / 2);
-              const redeemCost = Math.ceil(mortgageGain * 1.1);
-
-              return (
-                <div
-                  key={tile.index}
-                  className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 ${
-                    own.mortgaged
-                      ? 'border-slate-700 bg-slate-950/60 opacity-75'
-                      : 'border-slate-800 bg-slate-950/80'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5">
-                    <span
-                      className="h-8 w-2 rounded-full"
-                      style={{
-                        backgroundColor: tile.colorGroup
-                          ? COLOR_GROUP_HEX[tile.colorGroup]
-                          : '#64748b',
-                      }}
-                    />
-                    <div>
-                      <div className="flex items-center gap-1.5 text-sm font-bold text-white">
-                        <span>{tile.name}</span>
-                        {hasMonopoly && (
-                          <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] text-emerald-300">
-                            {COLOR_GROUP_NAMES[tile.colorGroup!]} 垄断
-                          </span>
-                        )}
-                        {own.mortgaged && (
-                          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-300">
-                            已抵押
-                          </span>
-                        )}
+    <Modal kicker={`现金 ${formatMoney(me.cash)}`} title="我的地产" width="max-w-2xl" onClose={onClose}>
+      {!perms.liquidate && <p className="mb-3 text-sm font-black">轮到你掷骰前或回合结束前才能盖房、抵押。</p>}
+      {mine.length === 0 && <div className="py-8 text-center text-lg font-black">还没有地产。</div>}
+      <div className="flex flex-col gap-4">
+        {keys.map((key) => {
+          const district = map.districts.find((d) => d.id === key);
+          const idxs = groups.get(key) ?? [];
+          const mono = district ? hasDistrictMonopoly(state, map, district.id, me.id) : false;
+          const groupMortgaged = district ? districtHasMortgage(state, map, district.id) : false;
+          const groupHouses = district ? districtHasHouses(state, map, district.id) : false;
+          return (
+            <section key={key}>
+              <div className="mb-1.5 flex items-center gap-2 font-black">
+                <span className="h-4 w-4 border-2 border-ink" style={{ background: district?.color ?? '#fff' }} aria-hidden="true" />
+                {district?.name ?? (key === '~transit' ? '交通' : '公用事业')}
+                {district && (
+                  <span className={`px-1 text-[11px] ${mono ? 'bg-brand-lime' : 'bg-white'} border-2 border-ink`}>
+                    {mono ? '已垄断' : `${idxs.length}/${district.tileIds.length}`}
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-col gap-2">
+                {idxs.map((idx) => {
+                  const t = map.tiles[idx];
+                  const own = state.properties[idx];
+                  if (!t || !own) return null;
+                  const canBuild =
+                    perms.build && t.type === 'property' && mono && !groupMortgaged && !own.mortgaged && own.houses < 5 && me.cash >= (t.houseCost ?? Infinity);
+                  return (
+                    <div
+                      key={idx}
+                      className={`flex flex-wrap items-center gap-3 border-3 border-ink px-3 py-2 ${own.mortgaged ? 'mortgaged-stripes' : 'bg-white'}`}
+                    >
+                      <span className="h-8 w-2.5 shrink-0 border-2 border-ink" style={{ background: districtColor(map, t) ?? '#fff' }} aria-hidden="true" />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-black">{t.name}</div>
+                        <div className="text-xs font-bold">
+                          {own.mortgaged ? '已抵押' : own.houses === 5 ? '酒店' : own.houses > 0 ? `${own.houses} 栋房` : '空地'}
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 text-[11px] text-slate-400">
-                        <span>原价 ${tile.price}</span>
-                        {tile.houseCost && (
-                          <span>
-                            · 建筑: {own.houses === 5 ? '🏨 酒店' : `${own.houses} 栋房屋`}（造价 $
-                            {tile.houseCost}）
-                          </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {t.type === 'property' && (
+                          <>
+                            <Btn size="sm" tone="lime" disabled={!canBuild} onClick={() => onIntent({ type: 'BUILD_HOUSE', tileIndex: idx })}>
+                              盖 {formatMoney(t.houseCost ?? 0)}
+                            </Btn>
+                            <Btn size="sm" disabled={!perms.liquidate || own.houses <= 0} onClick={() => onIntent({ type: 'SELL_HOUSE', tileIndex: idx })}>
+                              卖房
+                            </Btn>
+                          </>
+                        )}
+                        {own.mortgaged ? (
+                          <Btn
+                            size="sm"
+                            tone="yellow"
+                            disabled={!perms.build || me.cash < redeemCost(t)}
+                            onClick={() => onIntent({ type: 'UNMORTGAGE_PROPERTY', tileIndex: idx })}
+                          >
+                            赎回 {formatMoney(redeemCost(t))}
+                          </Btn>
+                        ) : (
+                          <Btn
+                            size="sm"
+                            disabled={!perms.liquidate || (t.type === 'property' && groupHouses)}
+                            onClick={() => onIntent({ type: 'MORTGAGE_PROPERTY', tileIndex: idx })}
+                          >
+                            抵押 +{formatMoney(mortgageValue(t))}
+                          </Btn>
                         )}
                       </div>
                     </div>
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    {tile.type === 'PROPERTY' && hasMonopoly && !own.mortgaged && (
-                      <>
-                        <button
-                          disabled={!canBuildOrRedeem || own.houses >= 5}
-                          onClick={() => onIntent({ type: 'BUILD_HOUSE', tileIndex: tile.index })}
-                          className="flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-500 disabled:opacity-35"
-                        >
-                          <Home className="h-3 w-3" />
-                          {own.houses === 4 ? '建酒店' : '+建房'}
-                        </button>
-                        <button
-                          disabled={!canLiquidate || own.houses <= 0}
-                          onClick={() => onIntent({ type: 'SELL_HOUSE', tileIndex: tile.index })}
-                          className="rounded-lg bg-slate-700 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-slate-600 disabled:opacity-35"
-                        >
-                          拆房
-                        </button>
-                      </>
-                    )}
-
-                    {!own.mortgaged ? (
-                      <button
-                        disabled={!canLiquidate || own.houses > 0}
-                        onClick={() =>
-                          onIntent({ type: 'MORTGAGE_PROPERTY', tileIndex: tile.index })
-                        }
-                        className="rounded-lg bg-amber-600/90 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-amber-500 disabled:opacity-35"
-                      >
-                        抵押 +${mortgageGain}
-                      </button>
-                    ) : (
-                      <button
-                        disabled={!canBuildOrRedeem || (me?.cash ?? 0) < redeemCost}
-                        onClick={() =>
-                          onIntent({ type: 'UNMORTGAGE_PROPERTY', tileIndex: tile.index })
-                        }
-                        className="rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-500 disabled:opacity-35"
-                      >
-                        赎回 -${redeemCost}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })}
       </div>
-    </div>
+    </Modal>
   );
 }

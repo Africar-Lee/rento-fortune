@@ -1,0 +1,137 @@
+{
+  "$schema": "./map.schema.json",
+  "formatVersion": 1,
+  "id": "cloud-harbor",
+  "name": "云港",
+  "description": "原创示范地图：海滨城市云港。外环 40 格；北渡口可走跨海大桥抄近路，东港站可钻海底隧道绕行科技园，两条支线在海心岛汇合。",
+  "rules": { "startCash": 1500, "passStartBonus": 200, "jailBail": 50, "maxJailTurns": 3, "rentScale": 3, "goalNetWorth": 3500 },
+  "districts": [
+    { "id": "fishing-village", "name": "渔村", "color": "#C26A2E", "tier": 1 },
+    { "id": "old-town", "name": "老城", "color": "#FF8C42", "tier": 2 },
+    { "id": "tea-hill", "name": "茶山", "color": "#7BC74D", "tier": 3 },
+    { "id": "lighthouse-bay", "name": "灯塔湾", "color": "#2EC4B6", "tier": 4 },
+    { "id": "college", "name": "大学城", "color": "#3A86FF", "tier": 4 },
+    { "id": "tech-park", "name": "科技园", "color": "#8338EC", "tier": 5 },
+    { "id": "harbor", "name": "港湾", "color": "#FFBE0B", "tier": 5 },
+    { "id": "night-market", "name": "夜市", "color": "#FF006E", "tier": 6 },
+    { "id": "finance", "name": "金融区", "color": "#E63946", "tier": 7 },
+    { "id": "skyline", "name": "云顶", "color": "#1D3557", "tier": 8 }
+  ],
+  "tiles": [
+    { "id": "start", "type": "start", "name": "云港码头", "at": [0, 0] },
+    { "id": "net-lane", "type": "property", "district": "fishing-village", "name": "网仔巷", "at": [1, 0] },
+    { "id": "fate-1", "type": "fate", "at": [2, 0] },
+    { "id": "fish-yard", "type": "property", "district": "fishing-village", "name": "晒鲞场", "at": [3, 0] },
+    { "id": "north-ferry", "type": "transit", "name": "北渡口", "tags": ["seaside"], "at": [4, 0] },
+    { "id": "clock-street", "type": "property", "district": "old-town", "name": "钟楼街", "at": [5, 0] },
+    { "id": "chance-1", "type": "chance", "at": [6, 0] },
+    { "id": "stone-lane", "type": "property", "district": "old-town", "name": "石板巷", "at": [7, 0] },
+    { "id": "arcade-street", "type": "property", "district": "old-town", "name": "骑楼街", "at": [8, 0] },
+    { "id": "harbor-dues", "type": "tax", "name": "港务费", "amount": 150, "at": [9, 0] },
+    { "id": "mist-slope", "type": "property", "district": "tea-hill", "name": "云雾坡", "at": [10, 0] },
+    { "id": "wind-farm", "type": "utility", "name": "海上风电", "at": [11, 0] },
+    { "id": "coast-guard", "type": "jail", "name": "海警所", "at": [12, 0] },
+    { "id": "tea-terrace", "type": "property", "district": "tea-hill", "name": "采茶坪", "at": [12, 1] },
+    { "id": "tea-summit", "type": "property", "district": "tea-hill", "name": "茶山顶", "at": [12, 2] },
+    { "id": "fate-2", "type": "fate", "at": [12, 3] },
+    { "id": "east-station", "type": "transit", "name": "东港站", "at": [12, 4] },
+    { "id": "academy-road", "type": "property", "district": "college", "name": "书院路", "at": [12, 5] },
+    { "id": "chance-2", "type": "chance", "at": [12, 6] },
+    { "id": "library-street", "type": "property", "district": "college", "name": "图书馆街", "at": [12, 7] },
+    { "id": "seaside-park", "type": "rest", "name": "海滨公园", "tags": ["seaside"], "at": [12, 8] },
+    { "id": "campus-square", "type": "property", "district": "college", "name": "学府广场", "at": [11, 8] },
+    { "id": "dock-street", "type": "property", "district": "harbor", "name": "船坞街", "at": [10, 8] },
+    { "id": "fate-3", "type": "fate", "at": [9, 8] },
+    { "id": "fish-market", "type": "property", "district": "harbor", "name": "鱼市口", "at": [8, 8], "tags": ["seaside"] },
+    { "id": "container-port", "type": "property", "district": "harbor", "name": "集装箱港", "at": [7, 8], "tags": ["seaside"] },
+    { "id": "south-station", "type": "transit", "name": "南湾站", "tags": ["seaside"], "at": [6, 8] },
+    { "id": "night-street", "type": "property", "district": "night-market", "name": "夜市街", "at": [5, 8] },
+    { "id": "chance-3", "type": "chance", "name": "桥头广场", "at": [4, 8] },
+    { "id": "riverside-road", "type": "property", "district": "night-market", "name": "滨江路", "at": [3, 8] },
+    { "id": "water-plant", "type": "utility", "name": "淡水厂", "at": [2, 8] },
+    { "id": "food-street", "type": "property", "district": "night-market", "name": "大排档", "at": [1, 8] },
+    { "id": "customs-check", "type": "go_to_jail", "name": "海关查验", "at": [0, 8] },
+    { "id": "stock-street", "type": "property", "district": "finance", "name": "证券街", "at": [0, 7] },
+    { "id": "fate-4", "type": "fate", "at": [0, 6] },
+    { "id": "bank-tower", "type": "property", "district": "finance", "name": "银行大厦", "at": [0, 5] },
+    { "id": "west-station", "type": "transit", "name": "西岸站", "at": [0, 4] },
+    { "id": "exchange", "type": "property", "district": "finance", "name": "交易所", "at": [0, 3] },
+    { "id": "cloud-villa", "type": "property", "district": "skyline", "name": "云顶公馆", "at": [0, 2] },
+    { "id": "sky-tower", "type": "property", "district": "skyline", "name": "天际塔", "at": [0, 1], "price": 400 },
+    { "id": "bridge-toll", "type": "toll", "name": "跨海大桥", "fee": 80, "tags": ["seaside"], "at": [4, 1] },
+    { "id": "lighthouse-road", "type": "property", "district": "lighthouse-bay", "name": "灯塔路", "at": [4, 2], "tags": ["seaside"] },
+    { "id": "tide-deck", "type": "property", "district": "lighthouse-bay", "name": "观潮台", "at": [4, 3], "tags": ["seaside"] },
+    { "id": "sea-heart", "type": "chance", "name": "海心岛", "tags": ["seaside"], "at": [4, 4] },
+    { "id": "seaview-tower", "type": "property", "district": "lighthouse-bay", "name": "望海楼", "at": [4, 5], "tags": ["seaside"] },
+    { "id": "fate-5", "type": "fate", "at": [4, 6] },
+    { "id": "customs-duty", "type": "tax", "name": "过海关税", "at": [4, 7] },
+    { "id": "tunnel-toll", "type": "toll", "name": "海底隧道", "fee": 40, "at": [11, 4] },
+    { "id": "chip-street", "type": "property", "district": "tech-park", "name": "芯片街", "at": [10, 4] },
+    { "id": "data-port", "type": "property", "district": "tech-park", "name": "数据港", "at": [9, 4] },
+    { "id": "chance-4", "type": "chance", "at": [8, 4] },
+    { "id": "compute-center", "type": "property", "district": "tech-park", "name": "算力中心", "at": [7, 4] },
+    { "id": "fate-6", "type": "fate", "at": [6, 4] },
+    { "id": "cloud-lab", "type": "property", "district": "tech-park", "name": "云栖实验室", "at": [5, 4] }
+  ],
+  "routes": [
+    {
+      "id": "ring",
+      "name": "环岛路",
+      "loop": true,
+      "tiles": [
+        "start", "net-lane", "fate-1", "fish-yard", "north-ferry", "clock-street", "chance-1",
+        "stone-lane", "arcade-street", "harbor-dues", "mist-slope", "wind-farm", "coast-guard", "tea-terrace",
+        "tea-summit", "fate-2", "east-station", "academy-road", "chance-2", "library-street", "seaside-park",
+        "campus-square", "dock-street", "fate-3", "fish-market", "container-port", "south-station", "night-street",
+        "chance-3", "riverside-road", "water-plant", "food-street", "customs-check", "stock-street", "fate-4",
+        "bank-tower", "west-station", "exchange", "cloud-villa", "sky-tower"
+      ]
+    },
+    {
+      "id": "sea-bridge",
+      "name": "跨海大桥",
+      "tiles": [
+        "north-ferry", "bridge-toll", "lighthouse-road", "tide-deck", "sea-heart", "seaview-tower", "fate-5",
+        "customs-duty", "chance-3"
+      ]
+    },
+    {
+      "id": "undersea-tunnel",
+      "name": "海底隧道",
+      "tiles": [
+        "east-station", "tunnel-toll", "chip-street", "data-port", "chance-4", "compute-center", "fate-6",
+        "cloud-lab", "sea-heart"
+      ]
+    }
+  ],
+  "decks": {
+    "chance": [
+      {"id": "typhoon", "title": "台风过境", "text": "渡轮停航，沿来路后退 2 格。", "effect": {"kind": "move_steps", "steps": -2}},
+      {"id": "early-ferry", "title": "搭早班渡轮", "text": "前往北渡口。经过起点照常领奖励。", "effect": {"kind": "move_to", "tile": "north-ferry", "collectStartBonus": true}},
+      {"id": "last-train", "title": "赶末班车", "text": "前往前方最近的车站；若有主，付双倍租金。", "effect": {"kind": "move_nearest", "tileType": "transit", "rentMultiplier": 2}},
+      {"id": "seafood-stall", "title": "海鲜节摆摊", "text": "生意火爆，赚 $80。", "effect": {"kind": "gain", "amount": 80}},
+      {"id": "parking-ticket", "title": "违停罚单", "text": "车停在了消防通道，罚 $30。", "effect": {"kind": "pay", "amount": 30}},
+      {"id": "coast-guard-tea", "title": "被海警请去喝茶", "text": "立刻进海警所，不领经过起点的奖励。", "effect": {"kind": "go_to_jail"}},
+      {"id": "amnesty", "title": "海警特赦令", "text": "留着它，入狱时可以直接出来；也能拿去交易。", "effect": {"kind": "jail_free"}},
+      {"id": "typhoon-proof", "title": "防台加固", "text": "每栋房屋付 $30，每座酒店付 $120。", "effect": {"kind": "repairs", "perHouse": 30, "perHotel": 120}},
+      {"id": "chamber-chair", "title": "当选商会会长", "text": "请大家吃饭，向每位玩家付 $40。", "effect": {"kind": "pay_each", "amount": 40}},
+      {"id": "night-run", "title": "夜跑上云顶", "text": "前往天际塔。经过起点照常领奖励。", "effect": {"kind": "move_to", "tile": "sky-tower", "collectStartBonus": true}},
+      {"id": "scratch-card", "title": "刮刮乐中奖", "text": "领 $120。", "effect": {"kind": "gain", "amount": 120}},
+      {"id": "drone-ride", "title": "无人机顺风车", "text": "前进 3 格。", "effect": {"kind": "move_steps", "steps": 3}}
+    ],
+    "fate": [
+      {"id": "big-catch", "title": "渔获大丰收", "text": "卖鱼进账 $100。", "effect": {"kind": "gain", "amount": 100}},
+      {"id": "property-fee", "title": "补交物业费", "text": "付 $60。", "effect": {"kind": "pay", "amount": 60}},
+      {"id": "back-to-pier", "title": "回码头", "text": "回到云港码头，领经过起点的奖励。", "effect": {"kind": "move_to", "tile": "start", "collectStartBonus": true}},
+      {"id": "checkup", "title": "年度体检", "text": "付 $40。", "effect": {"kind": "pay", "amount": 40}},
+      {"id": "remittance", "title": "侨乡汇款", "text": "远房亲戚寄来 $150。", "effect": {"kind": "gain", "amount": 150}},
+      {"id": "housewarming", "title": "乔迁宴", "text": "每位玩家给你 $20 贺礼。", "effect": {"kind": "collect_from_each", "amount": 20}},
+      {"id": "amnesty-2", "title": "海警特赦令", "text": "留着它，入狱时可以直接出来；也能拿去交易。", "effect": {"kind": "jail_free"}},
+      {"id": "illegal-fishing", "title": "休渔期偷捕", "text": "被抓进海警所，不领经过起点的奖励。", "effect": {"kind": "go_to_jail"}},
+      {"id": "old-house", "title": "老宅翻修", "text": "每栋房屋付 $20，每座酒店付 $90。", "effect": {"kind": "repairs", "perHouse": 20, "perHotel": 90}},
+      {"id": "dividend", "title": "股票分红", "text": "进账 $60。", "effect": {"kind": "gain", "amount": 60}},
+      {"id": "sea-breeze", "title": "出门看海", "text": "前往前方最近的海边格子。", "effect": {"kind": "move_nearest", "tag": "seaside"}},
+      {"id": "ferry-discount", "title": "船票半价", "text": "前往南湾站。经过起点照常领奖励。", "effect": {"kind": "move_to", "tile": "south-station", "collectStartBonus": true}}
+    ]
+  }
+}

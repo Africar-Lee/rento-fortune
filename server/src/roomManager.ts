@@ -4,8 +4,10 @@ import {
   AVATAR_PRESETS,
   applyIntent,
   createInitialRoomState,
+  createPlayer,
   refreshTurnTimer,
   sanitizeRoomState,
+  switchRoomMap,
 } from '@rento/shared';
 import type {
   ChatMessage,
@@ -15,13 +17,17 @@ import type {
   RoomState,
 } from '@rento/shared';
 import { chooseAIIntent } from './aiPlayer.js';
+import type { LoadedMap, MapRegistry } from './maps.js';
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const IDLE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const MAX_PLAYERS = 6;
+/** Highest allowed round limit; 0 means no limit. */
+const MAX_TURN_LIMIT = 200;
 
 interface ManagedRoom {
   state: RoomState;
+  map: LoadedMap;
   chats: ChatMessage[];
   /** playerId -> active socketId */
   sockets: Map<string, string>;
@@ -29,6 +35,18 @@ interface ManagedRoom {
   moveTimer?: NodeJS.Timeout;
   aiTimer?: NodeJS.Timeout;
   auctionTimer?: NodeJS.Timeout;
+}
+
+function clampTurnLimit(value: number): number {
+  return Math.min(MAX_TURN_LIMIT, Math.max(0, Math.round(value)));
+}
+
+const MAX_GOAL_NET_WORTH = 1_000_000;
+
+/** 0 turns the goal off; a positive goal must sit above the starting cash or turn one would win. */
+function clampGoal(value: number, startingCash: number): number {
+  const v = Math.min(MAX_GOAL_NET_WORTH, Math.max(0, Math.round(value)));
+  return v === 0 ? 0 : Math.max(v, startingCash + 1);
 }
 
 function genToken(): string {
@@ -44,7 +62,10 @@ export class RoomManager {
   private socketIndex = new Map<string, { roomCode: string; playerId: string }>();
   private gcInterval: NodeJS.Timeout;
 
-  constructor(private io: Server) {
+  constructor(
+    private io: Server,
+    private maps: MapRegistry
+  ) {
     this.gcInterval = setInterval(() => this.sweepIdleRooms(), 60_000);
   }
 
@@ -102,6 +123,12 @@ export class RoomManager {
     }
   }
 
+  /** Sends the room's map definition (clients compile it themselves). */
+  private emitMap(room: ManagedRoom, socketId?: string): void {
+    const target = socketId ? this.io.to(socketId) : this.io.to(room.state.roomCode);
+    target.emit('room:map', { map: room.map.def });
+  }
+
   private pickAvailableAvatar(
     room: ManagedRoom,
     preferredColor?: string,
@@ -134,6 +161,13 @@ export class RoomManager {
     const playerId = genId('p');
     const playerToken = genToken();
     const avatar = AVATAR_PRESETS.find((a) => a.icon === payload.avatarIcon) ?? AVATAR_PRESETS[0];
+    const map = this.maps.get(payload.settings?.mapId) ?? this.maps.getDefault();
+    const settings = { ...payload.settings };
+    delete settings.mapId;
+    if (typeof settings.turnLimit === 'number') settings.turnLimit = clampTurnLimit(settings.turnLimit);
+    if (typeof settings.goalNetWorth === 'number') {
+      settings.goalNetWorth = clampGoal(settings.goalNetWorth, settings.startingCash ?? map.compiled.rules.startCash);
+    }
 
     const state = createInitialRoomState(
       roomCode,
@@ -147,11 +181,13 @@ export class RoomManager {
         isHost: true,
         connected: true,
       },
-      payload.settings
+      map.compiled,
+      settings
     );
 
     const room: ManagedRoom = {
       state,
+      map,
       chats: [],
       sockets: new Map([[playerId, socket.id]]),
     };
@@ -160,6 +196,7 @@ export class RoomManager {
     this.socketIndex.set(socket.id, { roomCode, playerId });
     socket.join(roomCode);
 
+    this.emitMap(room, socket.id);
     this.broadcastState(room);
     socket.emit('chat:history', room.chats);
     return { ok: true, roomCode, playerId, playerToken };
@@ -187,25 +224,20 @@ export class RoomManager {
     const playerToken = genToken();
     const avatar = this.pickAvailableAvatar(room, payload.avatarColor, payload.avatarIcon);
 
-    const newPlayer: Player = {
-      id: playerId,
-      token: playerToken,
-      name,
-      avatarColor: avatar.color,
-      avatarIcon: avatar.icon,
-      isAI: false,
-      isHost: false,
-      connected: true,
-      cash: room.state.settings.startingCash,
-      position: 0,
-      inJail: false,
-      jailTurns: 0,
-      getOutOfJailCards: 0,
-      bankrupt: false,
-      doublesCount: 0,
-      rolledDoublesThisTurn: false,
-      autoPilot: false,
-    };
+    const newPlayer: Player = createPlayer(
+      room.map.compiled,
+      {
+        id: playerId,
+        token: playerToken,
+        name,
+        avatarColor: avatar.color,
+        avatarIcon: avatar.icon,
+        isAI: false,
+        isHost: false,
+        connected: true,
+      },
+      room.state.settings.startingCash
+    );
 
     room.state.players.push(newPlayer);
     room.state.lastActivityAt = Date.now();
@@ -221,6 +253,7 @@ export class RoomManager {
     this.socketIndex.set(socket.id, { roomCode: code, playerId });
     socket.join(code);
 
+    this.emitMap(room, socket.id);
     this.broadcastState(room);
     socket.emit('chat:history', room.chats);
     return { ok: true, roomCode: code, playerId, playerToken };
@@ -251,6 +284,7 @@ export class RoomManager {
     this.socketIndex.set(socket.id, { roomCode: code, playerId: player.id });
     socket.join(code);
 
+    this.emitMap(room, socket.id);
     this.broadcastState(room);
     socket.emit('chat:history', room.chats);
     return { ok: true, roomCode: code, playerId: player.id };
@@ -267,25 +301,20 @@ export class RoomManager {
 
     const aiNum = room.state.players.filter((p) => p.isAI).length + 1;
     const avatar = this.pickAvailableAvatar(room);
-    const aiPlayer: Player = {
-      id: genId('ai'),
-      token: genToken(),
-      name: `AI 富豪 ${aiNum}`,
-      avatarColor: avatar.color,
-      avatarIcon: avatar.icon,
-      isAI: true,
-      isHost: false,
-      connected: true,
-      cash: room.state.settings.startingCash,
-      position: 0,
-      inJail: false,
-      jailTurns: 0,
-      getOutOfJailCards: 0,
-      bankrupt: false,
-      doublesCount: 0,
-      rolledDoublesThisTurn: false,
-      autoPilot: false,
-    };
+    const aiPlayer: Player = createPlayer(
+      room.map.compiled,
+      {
+        id: genId('ai'),
+        token: genToken(),
+        name: `AI 富豪 ${aiNum}`,
+        avatarColor: avatar.color,
+        avatarIcon: avatar.icon,
+        isAI: true,
+        isHost: false,
+        connected: true,
+      },
+      room.state.settings.startingCash
+    );
 
     room.state.players.push(aiPlayer);
     room.state.lastActivityAt = Date.now();
@@ -293,7 +322,7 @@ export class RoomManager {
       id: genId('log'),
       timestamp: Date.now(),
       type: 'INFO',
-      message: `🤖 添加了 ${aiPlayer.name}`,
+      message: `添加了 ${aiPlayer.name}`,
     });
     this.broadcastState(room);
     return { ok: true };
@@ -339,6 +368,21 @@ export class RoomManager {
     if (!player.isHost) return { ok: false, error: '只有房主可以修改房间设置' };
     if (room.state.phase !== 'WAITING') return { ok: false, error: '游戏开始后无法修改设置' };
 
+    let mapChanged = false;
+    if (typeof settings.mapId === 'string' && settings.mapId !== room.map.compiled.id) {
+      const next = this.maps.get(settings.mapId);
+      if (!next) return { ok: false, error: '地图不存在' };
+      switchRoomMap(room.state, next.compiled, room.map.compiled);
+      room.map = next;
+      mapChanged = true;
+      room.state.logs.push({
+        id: genId('log'),
+        timestamp: Date.now(),
+        type: 'INFO',
+        message: `房主将地图切换为【${next.compiled.name}】`,
+      });
+    }
+
     const nextCash =
       typeof settings.startingCash === 'number'
         ? Math.min(5000, Math.max(500, Math.round(settings.startingCash)))
@@ -355,6 +399,13 @@ export class RoomManager {
       typeof settings.freeParkingJackpot === 'boolean'
         ? settings.freeParkingJackpot
         : room.state.settings.freeParkingJackpot;
+    const nextTurnLimit =
+      typeof settings.turnLimit === 'number' ? clampTurnLimit(settings.turnLimit) : room.state.settings.turnLimit;
+    // Re-clamped even when unchanged, so raising the starting cash past the goal moves the goal up.
+    const nextGoal = clampGoal(
+      typeof settings.goalNetWorth === 'number' ? settings.goalNetWorth : room.state.settings.goalNetWorth ?? 0,
+      nextCash
+    );
 
     room.state.settings = {
       ...room.state.settings,
@@ -362,12 +413,15 @@ export class RoomManager {
       turnTimeoutSec: nextTimeout,
       auctionMode: nextAuctionMode,
       freeParkingJackpot: nextJackpot,
+      turnLimit: nextTurnLimit,
+      goalNetWorth: nextGoal,
     };
 
     for (const p of room.state.players) {
       p.cash = nextCash;
     }
     room.state.lastActivityAt = Date.now();
+    if (mapChanged) this.emitMap(room);
     this.broadcastState(room);
     return { ok: true };
   }
@@ -478,7 +532,7 @@ export class RoomManager {
     actorId: string,
     intent: ClientIntent
   ): { ok: boolean; error?: string } {
-    const res = applyIntent(room.state, actorId, intent);
+    const res = applyIntent(room.state, room.map.compiled, actorId, intent);
     if (!res.ok) return { ok: false, error: res.error };
 
     room.state = res.state;
@@ -521,11 +575,11 @@ export class RoomManager {
         (p) =>
           !p.bankrupt &&
           (p.isAI || p.autoPilot) &&
-          chooseAIIntent(state, p.id) !== null
+          chooseAIIntent(state, room.map.compiled, p.id) !== null
       );
       if (aiBidder) {
         room.aiTimer = setTimeout(() => {
-          const intent = chooseAIIntent(room.state, aiBidder.id);
+          const intent = chooseAIIntent(room.state, room.map.compiled, aiBidder.id);
           if (intent) this.executeIntent(room, aiBidder.id, intent);
         }, 700);
       }
@@ -537,7 +591,7 @@ export class RoomManager {
       const responder = state.players.find((p) => p.id === state.trade!.responderId);
       if (responder && (responder.isAI || responder.autoPilot)) {
         room.aiTimer = setTimeout(() => {
-          const intent = chooseAIIntent(room.state, responder.id);
+          const intent = chooseAIIntent(room.state, room.map.compiled, responder.id);
           if (intent) this.executeIntent(room, responder.id, intent);
         }, 800);
         return;
@@ -556,7 +610,7 @@ export class RoomManager {
     const current = state.players[state.currentPlayerIndex];
     if (current && !current.bankrupt && (current.isAI || current.autoPilot)) {
       room.aiTimer = setTimeout(() => {
-        const intent = chooseAIIntent(room.state, current.id);
+        const intent = chooseAIIntent(room.state, room.map.compiled, current.id);
         if (intent) {
           this.executeIntent(room, current.id, intent);
         }
@@ -575,10 +629,10 @@ export class RoomManager {
           id: genId('log'),
           timestamp: Date.now(),
           type: 'INFO',
-          message: `⏱️ ${currNow.name} 操作超时，已由系统自动托管`,
+          message: `${currNow.name} 操作超时，已由系统自动托管`,
         });
         refreshTurnTimer(room.state, Date.now());
-        const intent = chooseAIIntent(room.state, currNow.id);
+        const intent = chooseAIIntent(room.state, room.map.compiled, currNow.id);
         if (intent) {
           this.executeIntent(room, currNow.id, intent);
         } else {

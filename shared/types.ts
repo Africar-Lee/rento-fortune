@@ -1,6 +1,10 @@
+import type { MapDeckType } from './map/types.js';
+
 export type GamePhase =
   | 'WAITING'
   | 'ROLLING'
+  /** The roll can end on more than one tile: the mover picks one of pendingMove.options. */
+  | 'CHOOSING_PATH'
   | 'MOVING'
   | 'ACTION_PENDING'
   | 'TRADING'
@@ -8,65 +12,18 @@ export type GamePhase =
   | 'TURN_END'
   | 'GAME_OVER';
 
-export type ColorGroup =
-  | 'BROWN'
-  | 'LIGHT_BLUE'
-  | 'PINK'
-  | 'ORANGE'
-  | 'RED'
-  | 'YELLOW'
-  | 'GREEN'
-  | 'DARK_BLUE';
+/*
+ * Board, tile and card types live in ./map (MapDef, CompiledMap, CompiledTile, MapCard).
+ * Runtime state refers to tiles by CompiledTile.index (a number), which is stable for a given map file.
+ */
 
-export type TileType =
-  | 'GO'
-  | 'PROPERTY'
-  | 'COMMUNITY_CHEST'
-  | 'TAX'
-  | 'STATION'
-  | 'CHANCE'
-  | 'JAIL'
-  | 'UTILITY'
-  | 'FREE_PARKING'
-  | 'GO_TO_JAIL';
+export type GameEndReason = 'LAST_STANDING' | 'ROUND_LIMIT' | 'GOAL';
 
-export interface Tile {
-  index: number;
-  name: string;
-  shortName: string;
-  type: TileType;
-  colorGroup?: ColorGroup;
-  price?: number;
-  houseCost?: number;
-  /**
-   * PROPERTY: [base, 1House, 2Houses, 3Houses, 4Houses, Hotel]
-   * STATION: [1Station, 2Stations, 3Stations, 4Stations]
-   * UTILITY: [1UtilityMultiplier, 2UtilitiesMultiplier]
-   */
-  rent?: number[];
-  taxAmount?: number;
-}
-
-export type CardDeckType = 'CHANCE' | 'COMMUNITY_CHEST';
-
-export type CardEffect =
-  | { kind: 'ADD_MONEY'; amount: number }
-  | { kind: 'PAY_MONEY'; amount: number }
-  | { kind: 'MOVE_TO'; tileIndex: number; collectGo: boolean }
-  | { kind: 'MOVE_RELATIVE'; steps: number }
-  | { kind: 'MOVE_NEAREST'; targetType: 'STATION' | 'UTILITY'; rentMultiplier: number }
-  | { kind: 'GO_TO_JAIL' }
-  | { kind: 'GET_OUT_OF_JAIL' }
-  | { kind: 'REPAIRS'; perHouse: number; perHotel: number }
-  | { kind: 'COLLECT_FROM_ALL'; amount: number }
-  | { kind: 'PAY_TO_ALL'; amount: number };
-
-export interface Card {
+export interface CardDraw {
+  deck: MapDeckType;
   id: string;
-  deck: CardDeckType;
   title: string;
-  description: string;
-  effect: CardEffect;
+  text: string;
 }
 
 export interface PropertyOwnership {
@@ -86,7 +43,13 @@ export interface Player {
   isHost: boolean;
   connected: boolean;
   cash: number;
+  /** Tile index in the room's compiled map. */
   position: number;
+  /**
+   * Tiles this player stepped on, oldest first, newest last (the current tile is not repeated here).
+   * Capped at 64. Used for the no-U-turn rule and for backward card moves.
+   */
+  trail: number[];
   inJail: boolean;
   jailTurns: number;
   getOutOfJailCards: number;
@@ -103,7 +66,9 @@ export type PendingActionType = 'BUY_OR_AUCTION' | 'DEBT_SETTLEMENT';
 export type PostDebtTransition =
   | 'END_TURN'
   | 'GO_TO_JAIL'
-  | 'RESUME_JAIL_MOVE';
+  | 'RESUME_JAIL_MOVE'
+  /** The debt came from a toll passed mid-move; once settled, resolve the landing tile. */
+  | 'RESOLVE_LANDING';
 
 export interface DebtContext {
   debtorId: string;
@@ -180,6 +145,46 @@ export interface RoomSettings {
   auctionMode: AuctionMode;
   auctionTimeoutSec: number;
   freeParkingJackpot: boolean;
+  /** Id of a map the server loaded from maps/*.map.json. */
+  mapId: string;
+  /** Rounds before the game ends and the highest net worth wins. 0 = no limit. */
+  turnLimit: number;
+  /**
+   * A player whose net worth (cash plus liquidation value) reaches this at the end of their
+   * own turn wins at once. 0 or absent = off. New rooms take the map's rules.goalNetWorth.
+   */
+  goalNetWorth?: number;
+}
+
+/** Lobby listing of a map the server can host. */
+export interface MapSummary {
+  id: string;
+  name: string;
+  description: string;
+  tileCount: number;
+  districtCount: number;
+  junctionCount: number;
+}
+
+export interface MoveOption {
+  /** Destination tile index. */
+  to: number;
+  /** Tile indices stepped on, in order, excluding the starting tile; the last one equals `to`. */
+  path: number[];
+  passesStart: boolean;
+  /** Sum of toll fees on the path, destination included. */
+  tollTotal: number;
+}
+
+export interface PendingMove {
+  steps: number;
+  /**
+   * One option per reachable destination. options[0] is the default: it follows each tile's
+   * next[0] (never a U-turn) and is what timeouts and fallbacks take.
+   */
+  options: MoveOption[];
+  /** Whether passing the start tile on this move pays the start bonus. */
+  collectStart: boolean;
 }
 
 export interface MoveAnimation {
@@ -201,23 +206,36 @@ export interface RoomState {
   trade: TradeOffer | null;
   players: Player[];
   currentPlayerIndex: number;
+  /** Keyed by tile index. */
   properties: Record<number, PropertyOwnership>;
-  chanceDeck: string[];
-  communityDeck: string[];
+  /** Card ids in draw order, per deck of the room's map. */
+  decks: Record<MapDeckType, string[]>;
   lastDice: [number, number] | null;
-  lastCard: Card | null;
+  lastCard: CardDraw | null;
+  /** Set only in phase CHOOSING_PATH. */
+  pendingMove: PendingMove | null;
   lastMove: MoveAnimation | null;
   moveSeq: number;
   pendingMoveModifiers?: {
+    /** Multiplies transit rent on the landing tile (move_nearest cards). */
     stationMultiplier?: number;
+    /** Utility rent = dice total × this, replacing the owned-count multiplier. */
     overrideUtilityMultiplier?: number;
+    /** Multiplies property rent on the landing tile (move_nearest cards aimed at properties). */
+    rentMultiplier?: number;
   } | null;
   turnEndsAt: number | null;
   winnerId: string | null;
+  /** How the game ended; null until GAME_OVER. */
+  endReason: GameEndReason | null;
   settings: RoomSettings;
   logs: LogEntry[];
   freeParkingPot: number;
   turnNumber: number;
+  /** Full rounds started, 1-based; compared against settings.turnLimit. */
+  round: number;
+  /** Trades the current player has proposed this turn (reset each turn). Lets the AI propose once per turn. */
+  tradeProposalsThisTurn?: number;
   createdAt: number;
   lastActivityAt: number;
 }
@@ -241,6 +259,7 @@ export interface TradeDraft {
 export type ClientIntent =
   | { type: 'START_GAME' }
   | { type: 'ROLL_DICE' }
+  | { type: 'CHOOSE_PATH'; optionIndex: number }
   | { type: 'FINISH_MOVING' }
   | { type: 'BUY_PROPERTY' }
   | { type: 'DECLINE_PROPERTY' }

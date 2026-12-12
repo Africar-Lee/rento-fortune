@@ -1,0 +1,11 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"],
+    "paths": {
+      "@rento/shared": ["../shared/index.ts"]
+    }
+  },
+  "include": ["*.ts", "../shared/map/*.ts"]
+}

@@ -32,6 +32,8 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=builder /app/shared/dist ./shared/dist
 COPY --from=builder /app/server/dist ./server/dist
 COPY --from=builder /app/client/dist ./client/dist
+# Map files are read at startup (validated, invalid ones skipped); override the folder with MAPS_DIR.
+COPY maps ./maps
 
 EXPOSE 3000
 

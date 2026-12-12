@@ -4,5 +4,6 @@
     "outDir": "./dist",
     "rootDir": "."
   },
-  "include": ["index.ts", "types.ts", "boardData.ts", "engine.ts"]
+  "include": ["index.ts", "types.ts", "presets.ts", "engine.ts", "map/*.ts"],
+  "exclude": ["**/*.test.ts"]
 }

@@ -1,178 +1,131 @@
 import { useEffect, useState } from 'react';
-import { Gavel, Lock, Timer } from 'lucide-react';
-import { COLOR_GROUP_HEX, getTile } from '@rento/shared';
 import type { ClientIntent, PublicRoomState } from '@rento/shared';
+import type { CompiledMap } from '@rento/shared/map';
+import { formatMoney } from '../lib/theme';
+import { districtColor, districtName } from '../lib/rules';
+import { Btn, Modal, PlayerToken } from './ui';
 
 export function AuctionModal({
-  roomState,
+  state,
+  map,
   onIntent,
 }: {
-  roomState: PublicRoomState;
+  state: PublicRoomState;
+  map: CompiledMap;
   onIntent: (intent: ClientIntent) => void;
 }) {
-  const auction = roomState.auction;
+  const auction = state.auction;
   const [now, setNow] = useState(Date.now());
   const [customBid, setCustomBid] = useState('10');
 
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 250);
-    return () => clearInterval(id);
+    const id = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(id);
   }, []);
 
   useEffect(() => {
     if (!auction) return;
-    if (auction.mode === 'OPEN') {
-      const nextMin = auction.highestBidderId ? auction.highestBid + 10 : 10;
-      setCustomBid(String(nextMin));
-    }
+    if (auction.mode === 'OPEN') setCustomBid(String(auction.highestBidderId ? auction.highestBid + 10 : 10));
   }, [auction?.highestBid, auction?.highestBidderId, auction?.mode]);
 
-  if (!auction || roomState.phase !== 'AUCTION') return null;
+  if (!auction || state.phase !== 'AUCTION') return null;
 
-  const tile = getTile(auction.tileIndex);
-  const me = roomState.players.find((p) => p.id === roomState.youPlayerId);
-  const leader = auction.highestBidderId
-    ? roomState.players.find((p) => p.id === auction.highestBidderId)
-    : null;
-
-  const remainingSec = Math.max(0, Math.ceil((auction.endsAt - now) / 1000));
+  const tile = map.tiles[auction.tileIndex];
+  const band = districtColor(map, tile);
+  const me = state.players.find((p) => p.id === state.youPlayerId);
+  const leader = auction.highestBidderId ? state.players.find((p) => p.id === auction.highestBidderId) : null;
+  const remaining = Math.max(0, Math.ceil((auction.endsAt - now) / 1000));
   const hasPassed = Boolean(me && auction.passedPlayerIds.includes(me.id));
-  const hasSealedSubmitted = Boolean(me && auction.sealedSubmittedIds.includes(me.id));
+  const sealedDone = Boolean(me && auction.sealedSubmittedIds.includes(me.id));
   const isLeader = Boolean(me && auction.highestBidderId === me.id);
-  const canParticipate = Boolean(me && !me.bankrupt && !hasPassed);
-
-  const minNextBid =
-    auction.mode === 'OPEN'
-      ? auction.highestBidderId
-        ? auction.highestBid + 1
-        : 1
-      : 1;
+  const canPlay = Boolean(me && !me.bankrupt && !hasPassed && !(auction.mode === 'SEALED' && sealedDone));
+  const minBid = auction.mode === 'OPEN' && auction.highestBidderId ? auction.highestBid + 1 : 1;
+  const custom = Math.floor(Number(customBid));
+  const sealed = auction.mode === 'SEALED';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-md rounded-3xl border border-amber-500/40 bg-slate-900 p-5 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-          <div className="flex items-center gap-2">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/20 text-amber-400">
-              {auction.mode === 'SEALED' ? <Lock className="h-5 w-5" /> : <Gavel className="h-5 w-5" />}
+    <Modal
+      kicker={`${sealed ? '暗拍 · 每人一口价' : '公开竞拍'}${tile?.district ? ` · ${districtName(map, tile.district)}` : ''}`}
+      title={tile?.name ?? '拍卖'}
+      width="max-w-md"
+      tilt={-1}
+    >
+      {band && <div className="-mx-5 -mt-4 mb-4 h-5 border-b-3 border-ink" style={{ background: band }} aria-hidden="true" />}
+      <div className="flex items-stretch gap-3">
+        <div className="flex-1 border-3 border-ink bg-white px-3 py-2">
+          <div className="text-xs font-black">{sealed ? '已出价' : '最高价'}</div>
+          {sealed ? (
+            <div className="font-mono text-2xl font-bold">
+              {auction.sealedSubmittedIds.length}/{state.players.filter((p) => !p.bankrupt).length}
             </div>
-            <div>
-              <div className="text-xs font-semibold text-amber-400">
-                {auction.mode === 'SEALED' ? '全员单轮暗拍' : '实时公开竞拍'}
-              </div>
-              <h3 className="text-lg font-extrabold text-white">{tile.name}</h3>
+          ) : (
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-2xl font-bold">{leader ? formatMoney(auction.highestBid) : '–'}</span>
+              {leader && <PlayerToken player={leader} size={24} />}
             </div>
-          </div>
-
-          <div className="flex items-center gap-1 rounded-full bg-rose-500/20 px-3 py-1 font-mono text-sm font-bold text-rose-300">
-            <Timer className="h-4 w-4" />
-            {remainingSec}s
-          </div>
+          )}
+          <div className="text-xs font-bold">地价 {formatMoney(tile?.price ?? 0)}</div>
         </div>
-
-        {/* Tile Info */}
-        <div className="mt-3 flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-950/70 px-4 py-3 text-xs">
-          <div className="flex items-center gap-2">
-            {tile.colorGroup && (
-              <span
-                className="h-4 w-4 rounded-full"
-                style={{ backgroundColor: COLOR_GROUP_HEX[tile.colorGroup] }}
-              />
-            )}
-            <span className="text-slate-300">官方标价</span>
-          </div>
-          <span className="font-mono text-sm font-bold text-white">${tile.price}</span>
+        <div
+          className={`grid w-24 place-items-center border-3 border-ink font-mono text-3xl font-bold ${
+            remaining <= 5 ? 'bg-brand-red' : 'bg-brand-yellow'
+          }`}
+          aria-label={`剩余 ${remaining} 秒`}
+        >
+          {remaining}s
         </div>
+      </div>
 
-        {/* Current Bid Status */}
-        {auction.mode === 'OPEN' ? (
-          <div className="mt-3 rounded-2xl bg-slate-800/70 p-4 text-center">
-            <div className="text-xs text-slate-400">当前最高出价</div>
-            <div className="mt-1 font-mono text-3xl font-black text-emerald-400">
-              ${auction.highestBid}
+      {canPlay ? (
+        <div className="mt-4 flex flex-col gap-3">
+          {!sealed && (
+            <div className="grid grid-cols-3 gap-2">
+              {[10, 50, 100].map((inc) => {
+                const target = (auction.highestBidderId ? auction.highestBid : 0) + inc;
+                return (
+                  <Btn
+                    key={inc}
+                    tone="lime"
+                    disabled={isLeader || (me?.cash ?? 0) < target}
+                    onClick={() => onIntent({ type: 'PLACE_BID', amount: target })}
+                  >
+                    +{inc}
+                  </Btn>
+                );
+              })}
             </div>
-            <div className="mt-1 text-xs text-slate-300">
-              {leader ? `领先者：${leader.avatarIcon} ${leader.name}` : '尚无人出价'}
-            </div>
-          </div>
-        ) : (
-          <div className="mt-3 rounded-2xl bg-slate-800/70 p-4 text-center text-xs text-slate-300">
-            <div className="font-semibold text-amber-300">暗拍规则：每人仅可出价一次，时间结束亮牌</div>
-            <div className="mt-1">
-              已出价 {auction.sealedSubmittedIds.length} 人 · 已放弃{' '}
-              {auction.passedPlayerIds.length} 人
-            </div>
-          </div>
-        )}
-
-        {/* Controls */}
-        {canParticipate && !(auction.mode === 'SEALED' && hasSealedSubmitted) ? (
-          <div className="mt-4 space-y-3">
-            {auction.mode === 'OPEN' && (
-              <div className="grid grid-cols-3 gap-2">
-                {[10, 50, 100].map((inc) => {
-                  const target = (auction.highestBidderId ? auction.highestBid : 0) + inc;
-                  return (
-                    <button
-                      key={inc}
-                      disabled={isLeader || (me?.cash ?? 0) < target}
-                      onClick={() => onIntent({ type: 'PLACE_BID', amount: target })}
-                      className="rounded-xl bg-emerald-600 py-2 text-xs font-bold text-white transition hover:bg-emerald-500 disabled:opacity-40"
-                    >
-                      +${inc} (${target})
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            <div className="flex gap-2">
+          )}
+          <div className="flex gap-2">
+            <label className="flex min-w-0 flex-1 items-center border-3 border-ink bg-white">
+              <span className="pl-3 font-mono font-bold">$</span>
               <input
                 type="number"
-                min={minNextBid}
+                min={minBid}
                 max={me?.cash ?? 0}
                 value={customBid}
                 onChange={(e) => setCustomBid(e.target.value)}
-                className="w-28 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 font-mono text-sm text-white focus:border-emerald-500 focus:outline-none"
-                placeholder="输入金额"
+                aria-label="出价金额"
+                className="min-w-0 flex-1 bg-transparent px-2 py-2.5 font-mono text-lg font-bold outline-none"
               />
-              <button
-                disabled={
-                  (auction.mode === 'OPEN' && isLeader) ||
-                  Number(customBid) < minNextBid ||
-                  Number(customBid) > (me?.cash ?? 0)
-                }
-                onClick={() =>
-                  onIntent({ type: 'PLACE_BID', amount: Math.floor(Number(customBid)) })
-                }
-                className="rounded-xl bg-amber-400 px-4 py-2.5 text-sm font-bold text-slate-950 hover:bg-amber-300 disabled:opacity-40"
-              >
-                出价
-              </button>
-              <button
-                disabled={auction.mode === 'OPEN' && isLeader}
-                onClick={() => onIntent({ type: 'PASS_AUCTION' })}
-                className="rounded-xl bg-slate-700 px-3.5 py-2.5 text-xs font-semibold text-slate-200 hover:bg-slate-600 disabled:opacity-40"
-              >
-                放弃
-              </button>
-            </div>
-            <div className="text-right text-[11px] text-slate-400">
-              你的可用现金：<span className="font-mono text-emerald-400">${me?.cash ?? 0}</span>
-            </div>
+            </label>
+            <Btn
+              tone="pink"
+              disabled={!Number.isFinite(custom) || custom < minBid || custom > (me?.cash ?? 0) || (!sealed && isLeader)}
+              onClick={() => onIntent({ type: 'PLACE_BID', amount: custom })}
+            >
+              {sealed ? '封价' : '出价'}
+            </Btn>
           </div>
-        ) : (
-          <div className="mt-4 rounded-xl bg-slate-800/60 py-3 text-center text-xs text-slate-400">
-            {me?.bankrupt
-              ? '你已破产，无法参与竞拍'
-              : hasPassed
-              ? '你已放弃本轮竞拍，等待其他玩家结束...'
-              : hasSealedSubmitted
-              ? '你已提交暗拍报价，等待开标...'
-              : '等待竞拍结算...'}
-          </div>
-        )}
-      </div>
-    </div>
+          <Btn disabled={!sealed && isLeader} onClick={() => onIntent({ type: 'PASS_AUCTION' })}>
+            放弃
+          </Btn>
+          {isLeader && !sealed && <p className="text-xs font-black">你领先。别人加价前不能再出。</p>}
+        </div>
+      ) : (
+        <div className="mt-4 border-3 border-dashed border-ink bg-white/60 px-3 py-3 text-center font-black">
+          {hasPassed ? '你已放弃，等结果' : sealedDone ? '已封价，等其他人' : '观战中'}
+        </div>
+      )}
+    </Modal>
   );
 }

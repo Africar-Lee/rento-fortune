@@ -1,107 +1,169 @@
-import { useEffect, useRef, useState } from 'react';
-import { Send, ScrollText, MessageSquare } from 'lucide-react';
-import type { ChatMessage, LogEntry } from '@rento/shared';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Send } from 'lucide-react';
+import type { ChatMessage, LogEntry, LogType } from '@rento/shared';
+import { stripEmoji } from '../lib/theme';
 
-interface ChatAndLogProps {
+const TAG: Record<LogType, { text: string; bg: string }> = {
+  INFO: { text: '事', bg: '#FFFFFF' },
+  ROLL: { text: '骰', bg: '#FFFFFF' },
+  BUY: { text: '买', bg: '#FF5DA2' },
+  RENT: { text: '租', bg: '#FF3B30' },
+  CARD: { text: '卡', bg: '#FFD60A' },
+  JAIL: { text: '狱', bg: '#111111' },
+  AUCTION: { text: '拍', bg: '#8B5CF6' },
+  TRADE: { text: '换', bg: '#00C2A8' },
+  BUILD: { text: '建', bg: '#9BE15D' },
+  BANKRUPT: { text: '破', bg: '#111111' },
+  WIN: { text: '胜', bg: '#FFD60A' },
+};
+
+function Tag({ type }: { type: LogType }) {
+  const t = TAG[type] ?? TAG.INFO;
+  const dark = t.bg === '#111111';
+  return (
+    <span
+      className="grid h-6 w-6 shrink-0 place-items-center border-2 border-ink text-[12px] font-black"
+      style={{ background: t.bg, color: dark ? '#FFD60A' : '#111111' }}
+      aria-hidden="true"
+    >
+      {t.text}
+    </span>
+  );
+}
+
+function ago(ts: number, now: number): string {
+  const s = Math.max(0, Math.round((now - ts) / 1000));
+  if (s < 10) return '刚刚';
+  if (s < 60) return `${s} 秒前`;
+  const m = Math.round(s / 60);
+  return m < 60 ? `${m} 分钟前` : `${Math.round(m / 60)} 小时前`;
+}
+
+export function ChatAndLog({
+  logs,
+  chats,
+  onSendChat,
+  meId,
+}: {
   logs: LogEntry[];
   chats: ChatMessage[];
   onSendChat: (text: string) => void;
-}
-
-export function ChatAndLog({ logs, chats, onSendChat }: ChatAndLogProps) {
+  meId?: string;
+}) {
   const [tab, setTab] = useState<'LOG' | 'CHAT'>('LOG');
+  const [expanded, setExpanded] = useState(false);
   const [text, setText] = useState('');
-  const endRef = useRef<HTMLDivElement | null>(null);
+  const [seenChats, setSeenChats] = useState(chats.length);
+  const [now, setNow] = useState(() => Date.now());
+  const chatEnd = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [logs.length, chats.length, tab]);
+    const t = window.setInterval(() => setNow(Date.now()), 5000);
+    return () => window.clearInterval(t);
+  }, []);
 
-  const submit = (e: React.FormEvent) => {
+  useEffect(() => {
+    if (tab === 'CHAT') {
+      setSeenChats(chats.length);
+      chatEnd.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [tab, chats.length]);
+
+  const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!text.trim()) return;
-    onSendChat(text.trim());
+    const v = text.trim();
+    if (!v) return;
+    onSendChat(v);
     setText('');
   };
 
+  const latest = logs[logs.length - 1];
+  const older = logs.slice(0, -1).reverse().slice(0, expanded ? 30 : 3);
+  const unread = Math.max(0, chats.length - seenChats);
+
   return (
-    <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/80">
-      <div className="grid grid-cols-2 border-b border-slate-800 text-xs font-bold">
+    <div className="flex min-h-0 flex-col border-3 border-ink bg-paper shadow-hard-md">
+      <div className="flex border-b-3 border-ink text-sm font-black">
         <button
           type="button"
           onClick={() => setTab('LOG')}
-          className={`flex items-center justify-center gap-1.5 py-2.5 transition ${
-            tab === 'LOG'
-              ? 'border-b-2 border-emerald-400 text-emerald-400'
-              : 'text-slate-400 hover:text-slate-200'
-          }`}
+          className={`flex-1 py-2 ${tab === 'LOG' ? 'bg-ink text-brand-yellow' : 'bg-white'}`}
         >
-          <ScrollText className="h-3.5 w-3.5" />
-          对局播报
+          对局
         </button>
         <button
           type="button"
           onClick={() => setTab('CHAT')}
-          className={`flex items-center justify-center gap-1.5 py-2.5 transition ${
-            tab === 'CHAT'
-              ? 'border-b-2 border-sky-400 text-sky-400'
-              : 'text-slate-400 hover:text-slate-200'
+          className={`flex flex-1 items-center justify-center gap-1.5 border-l-3 border-ink py-2 ${
+            tab === 'CHAT' ? 'bg-ink text-brand-yellow' : 'bg-white'
           }`}
         >
-          <MessageSquare className="h-3.5 w-3.5" />
-          房间聊天 ({chats.length})
+          聊天
+          {unread > 0 && tab !== 'CHAT' && <span className="bg-brand-red px-1 font-mono text-[11px] text-ink">{unread}</span>}
         </button>
       </div>
 
-      <div className="flex-1 space-y-1.5 overflow-y-auto p-3 text-xs">
-        {tab === 'LOG' ? (
-          logs.map((log) => (
-            <div
-              key={log.id}
-              className={`rounded-lg px-2.5 py-1.5 leading-relaxed ${
-                log.type === 'RENT'
-                  ? 'bg-rose-500/10 text-rose-200'
-                  : log.type === 'BUY' || log.type === 'AUCTION'
-                  ? 'bg-emerald-500/10 text-emerald-200'
-                  : log.type === 'WIN'
-                  ? 'bg-amber-500/20 font-bold text-amber-200'
-                  : 'bg-slate-950/50 text-slate-300'
-              }`}
-            >
-              {log.message}
-            </div>
-          ))
-        ) : chats.length === 0 ? (
-          <div className="py-8 text-center text-slate-500">暂无聊天消息，打个招呼吧</div>
-        ) : (
-          chats.map((c) => (
-            <div key={c.id} className="rounded-lg bg-slate-950/50 px-2.5 py-1.5">
-              <span className="font-bold" style={{ color: c.senderColor }}>
-                {c.senderName}：
-              </span>
-              <span className="text-slate-200 break-words">{c.text}</span>
-            </div>
-          ))
-        )}
-        <div ref={endRef} />
-      </div>
-
-      <form onSubmit={submit} className="flex gap-1.5 border-t border-slate-800 p-2">
-        <input
-          type="text"
-          maxLength={200}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="发送聊天消息..."
-          className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none"
-        />
-        <button
-          type="submit"
-          className="rounded-xl bg-sky-500 px-3 py-1.5 text-slate-950 hover:bg-sky-400"
-        >
-          <Send className="h-3.5 w-3.5" />
-        </button>
-      </form>
+      {tab === 'LOG' ? (
+        <div className="flex min-h-0 flex-col px-4 pb-3 pt-3">
+          {latest ? (
+            <>
+              <div className="font-mono text-xs font-bold">{ago(latest.timestamp, now)}</div>
+              <div className="mt-1 font-serif text-[21px] font-black leading-snug">{stripEmoji(latest.message)}</div>
+              {older.length > 0 && (
+                <ul className={`mt-3 flex flex-col gap-1.5 ${expanded ? 'max-h-64 overflow-y-auto pr-1' : ''}`}>
+                  {older.map((l) => (
+                    <li key={l.id} className="flex items-start gap-2 text-[13px] font-bold leading-snug">
+                      <Tag type={l.type} />
+                      <span className="pt-0.5">{stripEmoji(l.message)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {logs.length > 4 && (
+                <button
+                  type="button"
+                  onClick={() => setExpanded((v) => !v)}
+                  className="mt-2 self-start text-xs font-black underline decoration-2 underline-offset-2"
+                >
+                  {expanded ? '收起' : `更早的 ${logs.length - 4} 条`}
+                </button>
+              )}
+            </>
+          ) : (
+            <div className="py-4 text-sm font-bold">还没有动静。</div>
+          )}
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-col">
+          <div className="flex max-h-60 min-h-[120px] flex-col gap-2 overflow-y-auto px-3 py-3">
+            {chats.length === 0 && <div className="text-sm font-bold">说点什么吧。</div>}
+            {chats.map((c) => (
+              <div key={c.id} className={`flex flex-col ${c.senderId === meId ? 'items-end' : 'items-start'}`}>
+                <span className="text-[11px] font-black">{c.senderName}</span>
+                <span
+                  className="max-w-[90%] border-2 border-ink px-2 py-1 text-sm font-bold"
+                  style={{ background: c.senderId === meId ? '#FFD60A' : '#FFFFFF' }}
+                >
+                  {c.text}
+                </span>
+              </div>
+            ))}
+            <div ref={chatEnd} />
+          </div>
+          <form onSubmit={submit} className="flex border-t-3 border-ink">
+            <input
+              value={text}
+              onChange={(e) => setText(e.target.value.slice(0, 200))}
+              placeholder="发消息"
+              aria-label="聊天消息"
+              className="min-w-0 flex-1 bg-white px-3 py-2 text-sm font-bold outline-none placeholder:text-ink/40"
+            />
+            <button type="submit" aria-label="发送" className="grid w-12 place-items-center border-l-3 border-ink bg-brand-yellow">
+              <Send className="h-4 w-4" strokeWidth={2.6} />
+            </button>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

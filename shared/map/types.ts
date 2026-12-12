@@ -1,0 +1,256 @@
+/**
+ * Rento Fortune 地图格式（formatVersion 1）。
+ *
+ * 设计要点（对 AI 和人都友好）：
+ * - 所有引用都用语义 id（如 "tea-lane"），不用数组下标。
+ * - 路线写成格子 id 序列；同一个格子出现在多条路线里，它就自动成为岔路口或汇合点。
+ * - 地价、房价、租金默认按区的档位（tier）自动计算，需要时可逐格覆盖。
+ * - 坐标是整数网格 [x, y]，x 向右、y 向下；同一路线里相邻两格必须上下左右相邻。
+ */
+
+export const MAP_FORMAT_VERSION = 1;
+
+export const MAP_TILE_TYPES = [
+  'start',
+  'property',
+  'transit',
+  'utility',
+  'chance',
+  'fate',
+  'tax',
+  'toll',
+  'jail',
+  'go_to_jail',
+  'rest',
+] as const;
+
+export type MapTileType = (typeof MAP_TILE_TYPES)[number];
+
+/** 需要填写 name 的格子类型（可购买的地块）。 */
+export const MAP_OWNABLE_TYPES: readonly MapTileType[] = ['property', 'transit', 'utility'];
+
+export const MAP_DECK_TYPES = ['chance', 'fate'] as const;
+export type MapDeckType = (typeof MAP_DECK_TYPES)[number];
+
+export const MAP_TIER_MIN = 1;
+export const MAP_TIER_MAX = 8;
+
+/** 语义 id：小写字母、数字和连字符，以字母或数字开头。 */
+export const MAP_ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
+
+export interface MapRules {
+  /** 每位玩家的初始现金，默认 1500。 */
+  startCash?: number;
+  /** 经过起点的奖励，默认 200。 */
+  passStartBonus?: number;
+  /** 保释金，默认 50。 */
+  jailBail?: number;
+  /** 最多服刑回合数，默认 3。 */
+  maxJailTurns?: number;
+  /**
+   * 默认租金表的倍数（地产和车站），默认 1，范围 0.25–4。
+   * 岔路多的大地图上玩家容易绕开别人的地，可以调高它让每次踩中都有分量。
+   * 格子上直接写了 rent 的不受影响。
+   */
+  rentScale?: number;
+  /**
+   * 胜利目标：某位玩家在自己回合结束时净资产（现金 + 地产和房屋的变现价值）达到这个数就立即获胜，
+   * 不必等到轮数上限或其他人全部破产。不写或写 0 表示不设目标；设了就必须大于 startCash。
+   * 岔路多的地图上破产来得慢，设一个目标能让对局在冲刺中结束。房主可以在大厅里改。
+   */
+  goalNetWorth?: number;
+}
+
+export interface MapDistrict {
+  id: string;
+  name: string;
+  /** 区的主色，#RRGGBB。 */
+  color: string;
+  /** 档位 1–8，决定该区地价和租金的默认值。 */
+  tier: number;
+  description?: string;
+}
+
+export interface MapTile {
+  id: string;
+  type: MapTileType;
+  /** 显示名。property / transit / utility 必填，其余类型有默认名。 */
+  name?: string;
+  /** 网格坐标 [x, y]，非负整数。 */
+  at: [number, number];
+  /** 所属区 id，仅 property 使用且必填。 */
+  district?: string;
+  /** 自由标签，供卡牌的 move_nearest 等效果按标签查找格子。 */
+  tags?: string[];
+  /** 覆盖默认地价（property / transit / utility）。 */
+  price?: number;
+  /** 覆盖默认每栋房屋造价（property）。 */
+  houseCost?: number;
+  /**
+   * 覆盖默认租金表：
+   * - property：6 个数 [空地, 1 栋, 2 栋, 3 栋, 4 栋, 酒店]
+   * - transit：按拥有车站数量 [1 座, 2 座, ...]
+   * - utility：按拥有数量的骰子倍数 [1 座, 2 座, ...]
+   */
+  rent?: number[];
+  /** 收费站过路费（toll），默认 50。 */
+  fee?: number;
+  /** 税额（tax），默认 100。 */
+  amount?: number;
+  description?: string;
+}
+
+export interface MapRoute {
+  id: string;
+  name?: string;
+  /** true 表示首尾相连成环（最后一格通向第一格）。 */
+  loop?: boolean;
+  /**
+   * true 表示双向通行（像城市街道）：除了按 tiles 顺序的方向，也能反着走。
+   * 引擎禁止掉头（不能立刻走回刚来的格子），所以双向路线不会让玩家原地来回。
+   */
+  twoWay?: boolean;
+  /** 按行进方向排列的格子 id，至少 2 个（环至少 3 个）。 */
+  tiles: string[];
+}
+
+export type MapCardEffect =
+  | { kind: 'gain'; amount: number }
+  | { kind: 'pay'; amount: number }
+  /** collectStartBonus 默认 true：途中经过起点照常领奖励。 */
+  | { kind: 'move_to'; tile: string; collectStartBonus?: boolean }
+  /** 正数前进；负数后退，后退时沿玩家来时的路径原路返回。 */
+  | { kind: 'move_steps'; steps: number }
+  | {
+      kind: 'move_nearest';
+      tileType?: MapTileType;
+      tag?: string;
+      /** 有主时的租金倍数；对 utility 表示骰子点数乘以该数。 */
+      rentMultiplier?: number;
+    }
+  | { kind: 'go_to_jail' }
+  | { kind: 'jail_free' }
+  | { kind: 'repairs'; perHouse: number; perHotel: number }
+  | { kind: 'collect_from_each'; amount: number }
+  | { kind: 'pay_each'; amount: number };
+
+export type MapCardEffectKind = MapCardEffect['kind'];
+
+export const MAP_CARD_EFFECT_KINDS: readonly MapCardEffectKind[] = [
+  'gain',
+  'pay',
+  'move_to',
+  'move_steps',
+  'move_nearest',
+  'go_to_jail',
+  'jail_free',
+  'repairs',
+  'collect_from_each',
+  'pay_each',
+];
+
+export interface MapCard {
+  id: string;
+  title: string;
+  text: string;
+  effect: MapCardEffect;
+}
+
+export interface MapDecks {
+  chance?: MapCard[];
+  fate?: MapCard[];
+}
+
+export interface MapDef {
+  $schema?: string;
+  formatVersion?: number;
+  id: string;
+  name: string;
+  description?: string;
+  rules?: MapRules;
+  districts: MapDistrict[];
+  tiles: MapTile[];
+  routes: MapRoute[];
+  decks?: MapDecks;
+}
+
+/* ---------------------------------------------------------------- */
+/* Compiled form: what the engine and renderer consume.              */
+/* ---------------------------------------------------------------- */
+
+export interface CompiledTile {
+  id: string;
+  /** Position in MapDef.tiles; stable for a given map file. */
+  index: number;
+  type: MapTileType;
+  name: string;
+  at: [number, number];
+  district: string | null;
+  tags: string[];
+  /** Outgoing edges in route order; next[0] is the default choice. */
+  next: string[];
+  prev: string[];
+  /** The mover can pick between two or more exits here (U-turns excluded). */
+  isJunction: boolean;
+  /** Two or more ways in lead to the same way out (U-turns excluded). */
+  isMerge: boolean;
+  price: number | null;
+  houseCost: number | null;
+  rent: number[] | null;
+  fee: number | null;
+  amount: number | null;
+}
+
+export interface CompiledDistrict {
+  id: string;
+  name: string;
+  color: string;
+  tier: number;
+  tileIds: string[];
+}
+
+export interface CompiledMap {
+  formatVersion: number;
+  id: string;
+  name: string;
+  description: string;
+  rules: Required<MapRules>;
+  districts: CompiledDistrict[];
+  tiles: CompiledTile[];
+  byId: Record<string, CompiledTile>;
+  startId: string;
+  jailId: string | null;
+  junctionIds: string[];
+  mergeIds: string[];
+  transitIds: string[];
+  utilityIds: string[];
+  decks: { chance: MapCard[]; fate: MapCard[] };
+  bounds: { minX: number; minY: number; maxX: number; maxY: number };
+}
+
+export type MapIssueSeverity = 'error' | 'warning';
+
+export interface MapIssue {
+  severity: MapIssueSeverity;
+  /** Stable machine-readable code, e.g. NOT_ADJACENT. */
+  code: string;
+  /** JSON path into the map file, e.g. tiles[3].district. */
+  path: string;
+  /** 问题描述（中文）。 */
+  message: string;
+  /** 具体修复建议（中文）。 */
+  hint: string;
+  /** Tile ids the issue is about, for highlighting. */
+  tileIds?: string[];
+}
+
+export interface MapValidationResult {
+  ok: boolean;
+  errorCount: number;
+  warningCount: number;
+  issues: MapIssue[];
+  /** The input typed as MapDef when its shape is usable, else null. */
+  map: MapDef | null;
+  /** Present only when there are no errors. */
+  compiled: CompiledMap | null;
+}

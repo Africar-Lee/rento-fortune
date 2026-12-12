@@ -1,192 +1,230 @@
-import {
-  ArrowLeftRight,
-  Building2,
-  Dices,
-  Gavel,
-  HandCoins,
-  KeyRound,
-  MessageSquare,
-  SkipForward,
-  Skull,
-} from 'lucide-react';
-import { JAIL_BAIL_AMOUNT, getTile } from '@rento/shared';
-import type { ClientIntent, PublicRoomState } from '@rento/shared';
+import { Building2, Handshake } from 'lucide-react';
+import type { ClientIntent, PublicPlayer, PublicRoomState } from '@rento/shared';
+import type { CompiledMap } from '@rento/shared/map';
+import { BRAND, formatMoney, stripEmoji } from '../lib/theme';
+import { describeLanding, districtColor } from '../lib/rules';
+import { Btn } from './ui';
 
 interface ActionBarProps {
-  roomState: PublicRoomState;
+  state: PublicRoomState;
+  map: CompiledMap;
+  me: PublicPlayer | undefined;
   onIntent: (intent: ClientIntent) => void;
   onOpenProperties: () => void;
   onOpenTrade: () => void;
-  onOpenChat?: () => void;
+  hoverOption: number | null;
+  setHoverOption: (i: number | null) => void;
+}
+
+/** The big tilted primary button of B′. */
+function HeroButton({
+  label,
+  sub,
+  tone = 'pink',
+  disabled,
+  onClick,
+}: {
+  label: string;
+  sub?: string;
+  tone?: 'pink' | 'yellow' | 'lime' | 'red';
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Btn
+      tone={tone}
+      size="xl"
+      disabled={disabled}
+      onClick={onClick}
+      className="w-full -rotate-[1.5deg] !justify-between"
+    >
+      <span className="font-display text-[40px] leading-none">{label}</span>
+      {sub && <span className="font-mono text-xl font-bold">{sub}</span>}
+    </Btn>
+  );
 }
 
 export function ActionBar({
-  roomState,
+  state,
+  map,
+  me,
   onIntent,
   onOpenProperties,
   onOpenTrade,
-  onOpenChat,
+  hoverOption,
+  setHoverOption,
 }: ActionBarProps) {
-  const me = roomState.players.find((p) => p.id === roomState.youPlayerId);
-  const current = roomState.players[roomState.currentPlayerIndex];
-  const isMyTurn = Boolean(me && current && me.id === current.id && !me.bankrupt);
-
-  const pendingTile =
-    roomState.pendingTileIndex !== null ? getTile(roomState.pendingTileIndex) : null;
-
+  const current = state.players[state.currentPlayerIndex];
+  const isMyTurn = Boolean(me && current && me.id === current.id);
   const inDebt =
-    roomState.phase === 'ACTION_PENDING' &&
-    roomState.pendingAction === 'DEBT_SETTLEMENT' &&
-    roomState.debt?.debtorId === me?.id;
+    state.phase === 'ACTION_PENDING' && state.pendingAction === 'DEBT_SETTLEMENT' && state.debt?.debtorId === me?.id;
+  const canTradeNow = isMyTurn && (state.phase === 'ROLLING' || state.phase === 'TURN_END' || inDebt);
+  const bail = map.rules.jailBail;
+  const send = (intent: ClientIntent) => onIntent(intent);
 
-  const canTradeNow =
-    isMyTurn &&
-    (roomState.phase === 'ROLLING' || roomState.phase === 'TURN_END' || inDebt);
+  let body: JSX.Element;
+
+  if (!me || me.bankrupt) {
+    body = <Waiting text={me?.bankrupt ? '你已破产，观战中' : '观战中'} />;
+  } else if (inDebt && state.debt) {
+    const short = state.debt.amount - me.cash;
+    body = (
+      <div className="flex flex-col gap-3">
+        <div className="border-3 border-ink bg-brand-red px-3 py-2.5">
+          <div className="text-xs font-black">欠款 · {stripEmoji(state.debt.reason)}</div>
+          <div className="font-mono text-2xl font-bold">{formatMoney(state.debt.amount)}</div>
+          {short > 0 && <div className="text-xs font-black">还差 {formatMoney(short)}：卖房或抵押地产凑钱</div>}
+        </div>
+        <HeroButton
+          label="还债"
+          sub={formatMoney(state.debt.amount)}
+          tone="yellow"
+          disabled={me.cash < state.debt.amount}
+          onClick={() => send({ type: 'SETTLE_DEBT' })}
+        />
+        <Btn tone="white" onClick={() => send({ type: 'DECLARE_BANKRUPTCY' })}>
+          宣告破产
+        </Btn>
+      </div>
+    );
+  } else if (isMyTurn && state.phase === 'ROLLING' && me.inJail) {
+    body = (
+      <div className="flex flex-col gap-3">
+        <HeroButton label="掷骰越狱" sub={`${me.jailTurns + 1}/${map.rules.maxJailTurns}`} tone="yellow" onClick={() => send({ type: 'ROLL_DICE' })} />
+        <div className="grid grid-cols-2 gap-2.5">
+          <Btn disabled={me.cash < bail} onClick={() => send({ type: 'PAY_JAIL_BAIL' })}>
+            保释 {formatMoney(bail)}
+          </Btn>
+          <Btn disabled={me.getOutOfJailCards <= 0} onClick={() => send({ type: 'USE_JAIL_CARD' })}>
+            出狱卡 ×{me.getOutOfJailCards}
+          </Btn>
+        </div>
+      </div>
+    );
+  } else if (isMyTurn && state.phase === 'ROLLING') {
+    body = <HeroButton label="掷骰子!" tone="yellow" onClick={() => send({ type: 'ROLL_DICE' })} />;
+  } else if (state.phase === 'CHOOSING_PATH' && state.pendingMove) {
+    const pm = state.pendingMove;
+    const diceTotal = state.lastDice ? state.lastDice[0] + state.lastDice[1] : pm.steps;
+    body = (
+      <div className="flex flex-col gap-2.5">
+        <div className="flex items-baseline justify-between">
+          <div className="text-2xl font-black leading-none">{isMyTurn ? '选个落点' : `${current?.name ?? ''} 在选路`}</div>
+          <div className="font-mono text-sm font-bold">走 {pm.steps} 步</div>
+        </div>
+        <div
+          className="thin-scrollbar -mr-1 flex max-h-[min(340px,36vh)] flex-col gap-2 overflow-y-auto pb-1.5 pr-2"
+          onMouseLeave={() => setHoverOption(null)}
+        >
+          {pm.options.map((o, i) => {
+            const t = map.tiles[o.to];
+            if (!t) return null;
+            const preview = describeLanding(state, map, o.to, current, diceTotal);
+            const band = districtColor(map, t);
+            const hovered = hoverOption === i;
+            return (
+              <button
+                key={`${o.to}-${i}`}
+                type="button"
+                disabled={!isMyTurn}
+                onMouseEnter={() => setHoverOption(i)}
+                onFocus={() => setHoverOption(i)}
+                onBlur={() => setHoverOption(null)}
+                onClick={() => send({ type: 'CHOOSE_PATH', optionIndex: i })}
+                className={`press flex items-stretch border-3 border-ink text-left shadow-hard-sm disabled:cursor-default ${
+                  hovered ? 'bg-brand-pink' : 'bg-white'
+                }`}
+              >
+                <span
+                  className="grid w-11 shrink-0 place-items-center border-r-3 border-ink font-latin text-2xl"
+                  style={{ background: hovered ? BRAND.yellow : BRAND.yellow }}
+                >
+                  {i + 1}
+                </span>
+                {band && <span className="w-2 shrink-0 border-r-3 border-ink" style={{ background: band }} aria-hidden="true" />}
+                <span className="flex min-w-0 flex-1 flex-col justify-center px-3 py-1.5">
+                  <span className="flex items-center gap-2">
+                    <span className="truncate font-black">{t.name}</span>
+                    {i === 0 && <span className="shrink-0 bg-ink px-1 text-[10px] font-black text-white">默认</span>}
+                  </span>
+                  <span className="mt-0.5 flex flex-wrap gap-x-2 text-[12px] font-bold">
+                    <span
+                      className={
+                        preview.tone === 'bad' ? 'bg-brand-red px-1' : preview.tone === 'good' ? 'bg-brand-lime px-1' : ''
+                      }
+                    >
+                      {preview.label}
+                    </span>
+                    {o.passesStart && pm.collectStart && <span>过起点 +{formatMoney(map.rules.passStartBonus)}</span>}
+                    {o.tollTotal > 0 && <span>过路费 -{formatMoney(o.tollTotal)}</span>}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {isMyTurn && <div className="text-xs font-bold">也可以直接点地图上的号码。超时走默认路线。</div>}
+      </div>
+    );
+  } else if (isMyTurn && state.phase === 'ACTION_PENDING' && state.pendingAction === 'BUY_OR_AUCTION' && state.pendingTileIndex !== null) {
+    const tile = map.tiles[state.pendingTileIndex];
+    const price = tile?.price ?? 0;
+    const band = districtColor(map, tile);
+    body = (
+      <div className="flex flex-col gap-3">
+        <div className="flex items-center gap-2 text-sm font-black">
+          {band && <span className="h-4 w-4 border-2 border-ink" style={{ background: band }} aria-hidden="true" />}
+          {tile?.name}
+          {me.cash < price && <span className="bg-brand-red px-1 text-[11px]">现金不够</span>}
+        </div>
+        <HeroButton label="买下！" sub={formatMoney(price)} disabled={me.cash < price} onClick={() => send({ type: 'BUY_PROPERTY' })} />
+        <Btn onClick={() => send({ type: 'DECLINE_PROPERTY' })}>不买，拍卖</Btn>
+      </div>
+    );
+  } else if (isMyTurn && state.phase === 'TURN_END') {
+    body = me.rolledDoublesThisTurn && !me.inJail ? (
+      <HeroButton label="再掷一次" sub="豹子" tone="yellow" onClick={() => send({ type: 'END_TURN' })} />
+    ) : (
+      <HeroButton label="结束回合" tone="lime" onClick={() => send({ type: 'END_TURN' })} />
+    );
+  } else {
+    const who = current?.name ?? '';
+    const text =
+      state.phase === 'AUCTION'
+        ? '拍卖进行中'
+        : state.phase === 'TRADING'
+        ? '交易谈判中'
+        : state.phase === 'MOVING'
+        ? `${who} 移动中`
+        : state.phase === 'ACTION_PENDING' && state.pendingAction === 'DEBT_SETTLEMENT'
+        ? `${state.players.find((p) => p.id === state.debt?.debtorId)?.name ?? who} 在凑钱还债`
+        : state.phase === 'ACTION_PENDING'
+        ? `${who} 在考虑买不买`
+        : `等 ${who} 行动`;
+    body = <Waiting text={text} />;
+  }
 
   return (
-    <div className="flex flex-col gap-2">
-      {/* Debt Banner */}
-      {inDebt && roomState.debt && (
-        <div className="rounded-xl border border-rose-500/60 bg-rose-950/70 p-2.5 text-xs text-rose-100">
-          <div className="font-bold">
-            ⚠️ 资金不足！需支付 ${roomState.debt.amount}（{roomState.debt.reason}）
-          </div>
-          <div className="mt-1 text-[11px] text-rose-200/80">
-            当前现金 ${me?.cash ?? 0}，请点击「我的地产」变卖房屋/抵押或「发起交易」筹钱。
-          </div>
-        </div>
-      )}
-
-      {/* Primary Action Buttons */}
-      <div className="flex flex-wrap items-center gap-2">
-        {isMyTurn && roomState.phase === 'ROLLING' && (
-          <>
-            <button
-              onClick={() => onIntent({ type: 'ROLL_DICE' })}
-              className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-4 py-2.5 text-sm font-extrabold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:brightness-110 active:scale-95"
-            >
-              <Dices className="h-4 w-4" />
-              {me?.inJail ? '尝试掷豹子出狱' : '掷骰子'}
-            </button>
-
-            {me?.inJail && (
-              <>
-                <button
-                  onClick={() => onIntent({ type: 'PAY_JAIL_BAIL' })}
-                  disabled={(me.cash ?? 0) < JAIL_BAIL_AMOUNT}
-                  className="flex items-center gap-1 rounded-xl bg-amber-500 px-3 py-2.5 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-40"
-                >
-                  <HandCoins className="h-3.5 w-3.5" />
-                  保释 ${JAIL_BAIL_AMOUNT}
-                </button>
-                {me.getOutOfJailCards > 0 && (
-                  <button
-                    onClick={() => onIntent({ type: 'USE_JAIL_CARD' })}
-                    className="flex items-center gap-1 rounded-xl bg-indigo-500 px-3 py-2.5 text-xs font-bold text-white hover:bg-indigo-400"
-                  >
-                    <KeyRound className="h-3.5 w-3.5" />
-                    用出狱卡
-                  </button>
-                )}
-              </>
-            )}
-          </>
-        )}
-
-        {isMyTurn &&
-          roomState.phase === 'ACTION_PENDING' &&
-          roomState.pendingAction === 'BUY_OR_AUCTION' &&
-          pendingTile && (
-            <>
-              <button
-                onClick={() => onIntent({ type: 'BUY_PROPERTY' })}
-                disabled={(me?.cash ?? 0) < (pendingTile.price ?? 0)}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2.5 text-xs font-extrabold text-slate-950 hover:bg-emerald-400 disabled:opacity-40 sm:text-sm"
-              >
-                购入 {pendingTile.shortName} (${pendingTile.price})
-              </button>
-              <button
-                onClick={() => onIntent({ type: 'DECLINE_PROPERTY' })}
-                className="flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2.5 text-xs font-bold text-slate-950 hover:bg-amber-400 sm:text-sm"
-              >
-                <Gavel className="h-4 w-4" />
-                放弃并拍卖
-              </button>
-            </>
-          )}
-
-        {inDebt && roomState.debt && (
-          <>
-            <button
-              onClick={() => onIntent({ type: 'SETTLE_DEBT' })}
-              disabled={(me?.cash ?? 0) < roomState.debt.amount}
-              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-40"
-            >
-              确认偿付 ${roomState.debt.amount}
-            </button>
-            <button
-              onClick={() => onIntent({ type: 'DECLARE_BANKRUPTCY' })}
-              className="flex items-center gap-1 rounded-xl bg-rose-600 px-3 py-2.5 text-xs font-bold text-white hover:bg-rose-500"
-            >
-              <Skull className="h-3.5 w-3.5" />
-              宣告破产
-            </button>
-          </>
-        )}
-
-        {isMyTurn && roomState.phase === 'TURN_END' && (
-          <button
-            onClick={() => onIntent({ type: 'END_TURN' })}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-400 to-blue-500 px-4 py-2.5 text-sm font-extrabold text-slate-950 shadow-lg hover:brightness-110 active:scale-95"
-          >
-            <SkipForward className="h-4 w-4" />
-            {me?.rolledDoublesThisTurn && !me.inJail ? '再掷一次（豹子）' : '结束回合'}
-          </button>
-        )}
-
-        {!isMyTurn && (
-          <div className="flex-1 rounded-xl border border-slate-800 bg-slate-900/70 px-3 py-2 text-center text-xs text-slate-400">
-            {roomState.phase === 'AUCTION'
-              ? '全员竞拍进行中...'
-              : roomState.phase === 'TRADING'
-              ? '交易谈判进行中...'
-              : `等待 ${current?.name ?? '其他玩家'} 行动`}
-          </div>
-        )}
-      </div>
-
-      {/* Utility Drawer Buttons */}
-      <div className="grid grid-cols-2 gap-2 sm:flex">
-        <button
-          type="button"
-          onClick={onOpenProperties}
-          className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/90 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-700"
-        >
-          <Building2 className="h-3.5 w-3.5 text-emerald-400" />
+    <div className="flex flex-col gap-3">
+      {body}
+      <div className="grid grid-cols-2 gap-2.5">
+        <Btn size="sm" onClick={onOpenProperties}>
+          <Building2 className="h-4 w-4" strokeWidth={2.6} />
           我的地产
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenTrade}
-          disabled={!canTradeNow}
-          className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/90 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 disabled:opacity-40"
-        >
-          <ArrowLeftRight className="h-3.5 w-3.5 text-amber-400" />
+        </Btn>
+        <Btn size="sm" disabled={!canTradeNow} onClick={onOpenTrade} title={canTradeNow ? undefined : '轮到你时才能发起交易'}>
+          <Handshake className="h-4 w-4" strokeWidth={2.6} />
           发起交易
-        </button>
-
-        {onOpenChat && (
-          <button
-            type="button"
-            onClick={onOpenChat}
-            className="col-span-2 flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/90 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-700 lg:hidden"
-          >
-            <MessageSquare className="h-3.5 w-3.5 text-sky-400" />
-            日志与聊天
-          </button>
-        )}
+        </Btn>
       </div>
+    </div>
+  );
+}
+
+function Waiting({ text }: { text: string }) {
+  return (
+    <div className="flex min-h-[80px] items-center justify-center border-3 border-dashed border-ink bg-white/60 px-4 text-center text-lg font-black">
+      {text}
     </div>
   );
 }

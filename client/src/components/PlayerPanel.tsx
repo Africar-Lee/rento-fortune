@@ -1,137 +1,93 @@
+import { AnimatePresence, motion } from 'framer-motion';
 import { Bot, WifiOff } from 'lucide-react';
-import { getPlayerNetWorth, getTile } from '@rento/shared';
 import type { PublicRoomState } from '@rento/shared';
+import type { CompiledMap } from '@rento/shared/map';
+import { formatMoney } from '../lib/theme';
+import { netWorth, ownedTileIndices } from '../lib/rules';
+import type { MoneyFlash } from '../hooks/useGameEvents';
+import { PlayerToken } from './ui';
 
-export function MobileTopBar({ roomState }: { roomState: PublicRoomState }) {
-  const current = roomState.players[roomState.currentPlayerIndex];
-
+export function PlayerList({
+  state,
+  map,
+  money,
+}: {
+  state: PublicRoomState;
+  map: CompiledMap;
+  money: MoneyFlash[];
+}) {
+  const current = state.players[state.currentPlayerIndex];
   return (
-    <div className="flex w-full gap-2 overflow-x-auto pb-1 no-scrollbar lg:hidden">
-      {roomState.players.map((p) => {
-        const isCurrent = p.id === current?.id;
-        const isMe = p.id === roomState.youPlayerId;
+    <div className="flex flex-col gap-2.5">
+      {state.players.map((p) => {
+        const isCur = p.id === current?.id && state.phase !== 'GAME_OVER';
+        const isMe = p.id === state.youPlayerId;
+        const flash = money.find((m) => m.playerId === p.id);
+        const props = ownedTileIndices(state, p.id).length;
         return (
           <div
             key={p.id}
-            style={{
-              borderColor: isCurrent ? '#fbbf24' : p.avatarColor,
-            }}
-            className={`flex min-w-[116px] shrink-0 items-center gap-2 rounded-xl border-2 px-2.5 py-1.5 transition ${
-              p.bankrupt
-                ? 'bg-slate-900/40 opacity-45 grayscale'
-                : isCurrent
-                ? 'bg-slate-800 shadow-lg shadow-amber-500/10'
-                : 'bg-slate-900/80'
-            }`}
+            className={`relative flex items-center gap-3 border-3 border-ink px-3 py-2.5 ${
+              isCur ? 'bg-ink text-brand-yellow shadow-hard-yellow' : 'bg-white text-ink shadow-hard-sm'
+            } ${p.bankrupt ? 'opacity-50' : ''}`}
+            style={{ transform: isCur ? 'rotate(-1.5deg)' : undefined }}
           >
-            <div
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-sm"
-              style={{ backgroundColor: `${p.avatarColor}30` }}
-            >
-              {p.avatarIcon}
-            </div>
-            <div className="min-w-0 flex-1 leading-tight">
-              <div className="flex items-center gap-1 truncate text-[11px] font-bold text-white">
-                <span className="truncate">{p.name}</span>
-                {isMe && <span className="text-[9px] text-emerald-400">(我)</span>}
-              </div>
-              <div className="flex items-center gap-1 text-[11px] font-mono font-bold text-emerald-400">
-                {p.bankrupt ? (
-                  <span className="text-rose-400">破产</span>
-                ) : (
-                  <span>${p.cash}</span>
+            <PlayerToken player={p} size={isCur ? 36 : 30} />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <span className={`truncate font-black ${isCur ? 'text-lg' : 'text-base'}`}>{p.name}</span>
+                {isMe && (
+                  <span className={`px-1 text-[10px] font-black ${isCur ? 'bg-brand-yellow text-ink' : 'bg-ink text-white'}`}>你</span>
                 )}
-                {p.inJail && <span title="狱中">⛓️</span>}
-                {!p.connected && !p.isAI && <WifiOff className="h-2.5 w-2.5 text-rose-400" />}
+                {p.isAI && <Bot className="h-4 w-4 shrink-0" strokeWidth={2.6} aria-label="电脑玩家" />}
+                {!p.connected && !p.isAI && <WifiOff className="h-4 w-4 shrink-0" strokeWidth={2.6} aria-label="离线" />}
               </div>
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-export function DesktopPlayerList({ roomState }: { roomState: PublicRoomState }) {
-  const current = roomState.players[roomState.currentPlayerIndex];
-
-  return (
-    <div className="space-y-2">
-      {roomState.players.map((p) => {
-        const isCurrent = p.id === current?.id;
-        const isMe = p.id === roomState.youPlayerId;
-        const ownedIndices = Object.entries(roomState.properties)
-          .filter(([, own]) => own.ownerId === p.id)
-          .map(([idx]) => Number(idx));
-        const netWorth = getPlayerNetWorth(roomState as never, p.id);
-
-        return (
-          <div
-            key={p.id}
-            className={`rounded-2xl border px-3.5 py-2.5 transition ${
-              p.bankrupt
-                ? 'border-slate-800 bg-slate-900/40 opacity-50 grayscale'
-                : isCurrent
-                ? 'border-amber-400/80 bg-slate-800/90 shadow-lg shadow-amber-500/10'
-                : 'border-slate-800 bg-slate-900/75'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-lg"
-                  style={{
-                    backgroundColor: `${p.avatarColor}28`,
-                    border: `2px solid ${p.avatarColor}`,
-                  }}
-                >
-                  {p.avatarIcon}
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 truncate text-sm font-bold text-white">
-                    <span className="truncate">{p.name}</span>
-                    {isMe && (
-                      <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] text-emerald-300">
-                        我
-                      </span>
-                    )}
-                    {p.isAI && <Bot className="h-3.5 w-3.5 text-indigo-400" />}
-                    {p.autoPilot && !p.isAI && (
-                      <span className="rounded bg-amber-500/20 px-1 text-[10px] text-amber-300">
-                        托管
-                      </span>
-                    )}
-                    {!p.connected && !p.isAI && (
-                      <WifiOff className="h-3.5 w-3.5 text-rose-400" />
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2 text-[11px] text-slate-400">
-                    <span>位置: {getTile(p.position).shortName}</span>
-                    <span>·</span>
-                    <span>地产 {ownedIndices.length}</span>
-                    {p.getOutOfJailCards > 0 && (
-                      <span className="text-amber-300">· 🎫x{p.getOutOfJailCards}</span>
-                    )}
-                    {p.inJail && <span className="text-rose-300">· ⛓️服刑</span>}
-                  </div>
-                </div>
-              </div>
-
-              <div className="text-right shrink-0">
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] font-bold opacity-80">
                 {p.bankrupt ? (
-                  <span className="rounded-lg bg-rose-500/20 px-2 py-0.5 text-xs font-bold text-rose-400">
-                    已破产
-                  </span>
+                  <span>已破产</span>
                 ) : (
                   <>
-                    <div className="font-mono text-base font-extrabold text-emerald-400">
-                      ${p.cash}
-                    </div>
-                    <div className="text-[10px] text-slate-400">净资产 ${netWorth}</div>
+                    <span>{props} 块地</span>
+                    <span>身家 {formatMoney(netWorth(state, map, p.id))}</span>
                   </>
                 )}
               </div>
             </div>
+            <div className="text-right">
+              <div className={`font-mono font-bold leading-none ${isCur ? 'text-xl' : 'text-lg'}`}>{formatMoney(p.cash)}</div>
+              {(p.inJail || p.getOutOfJailCards > 0 || p.autoPilot) && (
+                <div className="mt-1 flex justify-end gap-1">
+                  {p.inJail && (
+                    <span className="bg-brand-red px-1 text-[10px] font-black text-ink">狱中 {p.jailTurns}/{map.rules.maxJailTurns}</span>
+                  )}
+                  {p.getOutOfJailCards > 0 && (
+                    <span className={`px-1 text-[10px] font-black ${isCur ? 'bg-brand-yellow text-ink' : 'bg-ink text-white'}`}>
+                      出狱卡×{p.getOutOfJailCards}
+                    </span>
+                  )}
+                  {p.autoPilot && !p.isAI && (
+                    <span className={`px-1 text-[10px] font-black ${isCur ? 'bg-white text-ink' : 'bg-ink text-white'}`}>托管</span>
+                  )}
+                </div>
+              )}
+            </div>
+            <AnimatePresence>
+              {flash && (
+                <motion.span
+                  key={flash.key}
+                  initial={{ opacity: 0, scale: 1.8, rotate: -14, y: 6 }}
+                  animate={{ opacity: 1, scale: 1, rotate: -6, y: 0 }}
+                  exit={{ opacity: 0, y: -14 }}
+                  transition={{ type: 'spring', stiffness: 520, damping: 22 }}
+                  className={`pointer-events-none absolute -top-4 right-[118px] z-10 border-3 border-ink px-2 py-0.5 font-mono text-base font-bold text-ink shadow-hard-xs ${
+                    flash.delta > 0 ? 'bg-brand-lime' : 'bg-brand-red'
+                  }`}
+                >
+                  {flash.delta > 0 ? '+' : '-'}
+                  {formatMoney(Math.abs(flash.delta))}
+                </motion.span>
+              )}
+            </AnimatePresence>
           </div>
         );
       })}

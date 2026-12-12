@@ -1,0 +1,1412 @@
+{
+  "$schema": "./map.schema.json",
+  "formatVersion": 1,
+  "id": "lantern-city",
+  "name": "灯笼城",
+  "description": "灯会之夜的城池：外圈是单向的护城河环路，四座收费桥过一次收一次；城里只有北横街双向通行，西大街南行、东大街北行、南横街西行，四个十字路口各有一座地铁站，靠河的小街设了关卡。每个商号在环路和城里都有铺面。几乎每次掷骰都要选路：绕环路领城门赏钱，还是钻进城里抢地段、躲租金。谁先在自己回合结束时身家达到 $4500 谁就赢。",
+  "rules": {
+    "startCash": 2000,
+    "passStartBonus": 300,
+    "jailBail": 50,
+    "maxJailTurns": 3,
+    "rentScale": 4.0,
+    "goalNetWorth": 4500
+  },
+  "districts": [
+    {
+      "id": "gate",
+      "name": "城门坊",
+      "color": "#A7F3D0",
+      "tier": 2,
+      "description": "进城第一条街，铺面便宜。"
+    },
+    {
+      "id": "kite",
+      "name": "纸鸢巷",
+      "color": "#FDE68A",
+      "tier": 2,
+      "description": "风筝铺一间挨一间。"
+    },
+    {
+      "id": "tea",
+      "name": "茶亭坊",
+      "color": "#C7D2FE",
+      "tier": 2,
+      "description": "护城河边的茶亭。"
+    },
+    {
+      "id": "east-bank",
+      "name": "东河岸",
+      "color": "#7DD3FC",
+      "tier": 2,
+      "description": "画舫停靠的河岸。"
+    },
+    {
+      "id": "fishlamp",
+      "name": "渔灯湾",
+      "color": "#86EFAC",
+      "tier": 3,
+      "description": "渔船夜里点起渔灯。"
+    },
+    {
+      "id": "south-mkt",
+      "name": "南市集",
+      "color": "#FDBA74",
+      "tier": 3,
+      "description": "城南最热闹的早市。"
+    },
+    {
+      "id": "sugar",
+      "name": "糖画街",
+      "color": "#F9A8D4",
+      "tier": 3,
+      "description": "糖画摊和面人摊。"
+    },
+    {
+      "id": "opera",
+      "name": "戏台口",
+      "color": "#FB7185",
+      "tier": 3,
+      "description": "戏班子天天开锣。"
+    },
+    {
+      "id": "willow",
+      "name": "西柳岸",
+      "color": "#BAE6FD",
+      "tier": 2,
+      "description": "柳树成荫的西岸小路。"
+    },
+    {
+      "id": "academy",
+      "name": "书院前",
+      "color": "#FBCFE8",
+      "tier": 5,
+      "description": "书院门口的文房铺。"
+    },
+    {
+      "id": "carp",
+      "name": "金鲤大街",
+      "color": "#EF4444",
+      "tier": 5,
+      "description": "城中心的金字招牌大街。"
+    },
+    {
+      "id": "glaze",
+      "name": "琉璃大街",
+      "color": "#1D4ED8",
+      "tier": 6,
+      "description": "琉璃灯照亮的最贵地段。"
+    },
+    {
+      "id": "ink",
+      "name": "墨香里",
+      "color": "#D8B4FE",
+      "tier": 2,
+      "description": "笔墨纸砚一条街。"
+    },
+    {
+      "id": "moonbridge",
+      "name": "月桥",
+      "color": "#A855F7",
+      "tier": 5,
+      "description": "跨河的月牙石桥两头。"
+    },
+    {
+      "id": "papercut",
+      "name": "剪纸巷",
+      "color": "#A5B4FC",
+      "tier": 3,
+      "description": "窗花剪纸的手艺人。"
+    },
+    {
+      "id": "lantern",
+      "name": "花灯坊",
+      "color": "#38BDF8",
+      "tier": 3,
+      "description": "扎花灯的作坊。"
+    },
+    {
+      "id": "starriver",
+      "name": "星河里",
+      "color": "#14B8A6",
+      "tier": 5,
+      "description": "夜里灯火像星河。"
+    },
+    {
+      "id": "lion",
+      "name": "醒狮街",
+      "color": "#F97316",
+      "tier": 4,
+      "description": "舞狮队的练功街。"
+    }
+  ],
+  "tiles": [
+    {
+      "id": "start",
+      "type": "start",
+      "name": "灯笼城门",
+      "at": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "gate-1",
+      "type": "property",
+      "district": "gate",
+      "name": "城门酒肆",
+      "at": [
+        1,
+        0
+      ]
+    },
+    {
+      "id": "ink-1",
+      "type": "property",
+      "district": "ink",
+      "name": "松烟墨坊",
+      "at": [
+        2,
+        0
+      ]
+    },
+    {
+      "id": "chance-n2",
+      "type": "chance",
+      "at": [
+        3,
+        0
+      ]
+    },
+    {
+      "id": "gate-2",
+      "type": "property",
+      "district": "gate",
+      "name": "瓮城客栈",
+      "at": [
+        4,
+        0
+      ]
+    },
+    {
+      "id": "chance-n1",
+      "type": "chance",
+      "at": [
+        5,
+        0
+      ]
+    },
+    {
+      "id": "kite-1",
+      "type": "property",
+      "district": "kite",
+      "name": "燕子风筝铺",
+      "at": [
+        6,
+        0
+      ]
+    },
+    {
+      "id": "lantern-1",
+      "type": "property",
+      "district": "lantern",
+      "name": "宫灯坊",
+      "at": [
+        7,
+        0
+      ]
+    },
+    {
+      "id": "toll-north",
+      "type": "toll",
+      "name": "北桥收费口",
+      "fee": 30,
+      "at": [
+        8,
+        0
+      ]
+    },
+    {
+      "id": "kite-2",
+      "type": "property",
+      "district": "kite",
+      "name": "蜈蚣风筝铺",
+      "at": [
+        9,
+        0
+      ]
+    },
+    {
+      "id": "fate-n1",
+      "type": "fate",
+      "at": [
+        10,
+        0
+      ]
+    },
+    {
+      "id": "tea-1",
+      "type": "property",
+      "district": "tea",
+      "name": "听雨茶亭",
+      "at": [
+        11,
+        0
+      ]
+    },
+    {
+      "id": "fate-n2",
+      "type": "fate",
+      "at": [
+        12,
+        0
+      ]
+    },
+    {
+      "id": "tea-2",
+      "type": "property",
+      "district": "tea",
+      "name": "碧螺茶庄",
+      "at": [
+        13,
+        0
+      ]
+    },
+    {
+      "id": "tea-3",
+      "type": "property",
+      "district": "tea",
+      "name": "煮泉小筑",
+      "at": [
+        14,
+        0
+      ]
+    },
+    {
+      "id": "lookout",
+      "type": "rest",
+      "name": "观灯台",
+      "at": [
+        15,
+        0
+      ]
+    },
+    {
+      "id": "east-bank-1",
+      "type": "property",
+      "district": "east-bank",
+      "name": "画舫码头",
+      "at": [
+        15,
+        1
+      ]
+    },
+    {
+      "id": "carp-1",
+      "type": "property",
+      "district": "carp",
+      "name": "金鲤银号",
+      "at": [
+        15,
+        2
+      ]
+    },
+    {
+      "id": "east-bank-2",
+      "type": "property",
+      "district": "east-bank",
+      "name": "河灯铺",
+      "at": [
+        15,
+        3
+      ]
+    },
+    {
+      "id": "waterwheel",
+      "type": "utility",
+      "name": "水车坊",
+      "at": [
+        15,
+        4
+      ]
+    },
+    {
+      "id": "toll-east",
+      "type": "toll",
+      "name": "东桥收费口",
+      "fee": 30,
+      "at": [
+        15,
+        5
+      ]
+    },
+    {
+      "id": "starriver-1",
+      "type": "property",
+      "district": "starriver",
+      "name": "星河客栈",
+      "at": [
+        15,
+        6
+      ]
+    },
+    {
+      "id": "chance-e1",
+      "type": "chance",
+      "at": [
+        15,
+        7
+      ]
+    },
+    {
+      "id": "fishlamp-1",
+      "type": "property",
+      "district": "fishlamp",
+      "name": "渔火客栈",
+      "at": [
+        15,
+        8
+      ]
+    },
+    {
+      "id": "fishlamp-2",
+      "type": "property",
+      "district": "fishlamp",
+      "name": "网具铺",
+      "at": [
+        15,
+        9
+      ]
+    },
+    {
+      "id": "fishlamp-3",
+      "type": "property",
+      "district": "fishlamp",
+      "name": "晒鱼场",
+      "at": [
+        15,
+        10
+      ]
+    },
+    {
+      "id": "jail",
+      "type": "jail",
+      "name": "巡捕房",
+      "at": [
+        15,
+        11
+      ]
+    },
+    {
+      "id": "south-mkt-1",
+      "type": "property",
+      "district": "south-mkt",
+      "name": "菜蔬行",
+      "at": [
+        14,
+        11
+      ]
+    },
+    {
+      "id": "chance-s1",
+      "type": "chance",
+      "at": [
+        13,
+        11
+      ]
+    },
+    {
+      "id": "lion-1",
+      "type": "property",
+      "district": "lion",
+      "name": "醒狮馆",
+      "at": [
+        12,
+        11
+      ]
+    },
+    {
+      "id": "south-mkt-2",
+      "type": "property",
+      "district": "south-mkt",
+      "name": "鲜鱼行",
+      "at": [
+        11,
+        11
+      ]
+    },
+    {
+      "id": "fate-s1",
+      "type": "fate",
+      "at": [
+        10,
+        11
+      ]
+    },
+    {
+      "id": "sugar-1",
+      "type": "property",
+      "district": "sugar",
+      "name": "糖画摊",
+      "at": [
+        9,
+        11
+      ]
+    },
+    {
+      "id": "glaze-1",
+      "type": "property",
+      "district": "glaze",
+      "name": "琉璃阁",
+      "at": [
+        8,
+        11
+      ]
+    },
+    {
+      "id": "toll-south",
+      "type": "toll",
+      "name": "南桥收费口",
+      "fee": 30,
+      "at": [
+        7,
+        11
+      ]
+    },
+    {
+      "id": "sugar-2",
+      "type": "property",
+      "district": "sugar",
+      "name": "面人坊",
+      "at": [
+        6,
+        11
+      ]
+    },
+    {
+      "id": "city-levy",
+      "type": "tax",
+      "name": "城建捐",
+      "amount": 150,
+      "at": [
+        5,
+        11
+      ]
+    },
+    {
+      "id": "opera-1",
+      "type": "property",
+      "district": "opera",
+      "name": "大戏台",
+      "at": [
+        4,
+        11
+      ]
+    },
+    {
+      "id": "troupe-gate",
+      "type": "toll",
+      "name": "戏班关卡",
+      "fee": 40,
+      "at": [
+        3,
+        11
+      ]
+    },
+    {
+      "id": "papercut-1",
+      "type": "property",
+      "district": "papercut",
+      "name": "窗花铺",
+      "at": [
+        2,
+        11
+      ]
+    },
+    {
+      "id": "opera-2",
+      "type": "property",
+      "district": "opera",
+      "name": "脸谱铺",
+      "at": [
+        1,
+        11
+      ]
+    },
+    {
+      "id": "curfew",
+      "type": "go_to_jail",
+      "name": "宵禁巡逻",
+      "at": [
+        0,
+        11
+      ]
+    },
+    {
+      "id": "willow-1",
+      "type": "property",
+      "district": "willow",
+      "name": "柳荫茶棚",
+      "at": [
+        0,
+        10
+      ]
+    },
+    {
+      "id": "willow-2",
+      "type": "property",
+      "district": "willow",
+      "name": "钓鱼台",
+      "at": [
+        0,
+        9
+      ]
+    },
+    {
+      "id": "willow-3",
+      "type": "property",
+      "district": "willow",
+      "name": "浣纱石",
+      "at": [
+        0,
+        8
+      ]
+    },
+    {
+      "id": "chance-w1",
+      "type": "chance",
+      "at": [
+        0,
+        7
+      ]
+    },
+    {
+      "id": "moonbridge-1",
+      "type": "property",
+      "district": "moonbridge",
+      "name": "桥东楼",
+      "at": [
+        0,
+        6
+      ]
+    },
+    {
+      "id": "toll-west",
+      "type": "toll",
+      "name": "西桥收费口",
+      "fee": 30,
+      "at": [
+        0,
+        5
+      ]
+    },
+    {
+      "id": "lampoil",
+      "type": "utility",
+      "name": "灯油坊",
+      "at": [
+        0,
+        4
+      ]
+    },
+    {
+      "id": "academy-1",
+      "type": "property",
+      "district": "academy",
+      "name": "文房铺",
+      "at": [
+        0,
+        3
+      ]
+    },
+    {
+      "id": "academy-2",
+      "type": "property",
+      "district": "academy",
+      "name": "刻字铺",
+      "at": [
+        0,
+        2
+      ]
+    },
+    {
+      "id": "academy-3",
+      "type": "property",
+      "district": "academy",
+      "name": "旧书摊",
+      "at": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "ink-2",
+      "type": "property",
+      "district": "ink",
+      "name": "宣纸铺",
+      "at": [
+        5,
+        1
+      ]
+    },
+    {
+      "id": "lantern-2",
+      "type": "property",
+      "district": "lantern",
+      "name": "走马灯铺",
+      "at": [
+        10,
+        1
+      ]
+    },
+    {
+      "id": "gate-3",
+      "type": "property",
+      "district": "gate",
+      "name": "吊桥茶摊",
+      "at": [
+        5,
+        2
+      ]
+    },
+    {
+      "id": "kite-3",
+      "type": "property",
+      "district": "kite",
+      "name": "竹骨作坊",
+      "at": [
+        10,
+        2
+      ]
+    },
+    {
+      "id": "ink-3",
+      "type": "property",
+      "district": "ink",
+      "name": "砚台斋",
+      "at": [
+        5,
+        3
+      ]
+    },
+    {
+      "id": "lantern-3",
+      "type": "property",
+      "district": "lantern",
+      "name": "纱灯作坊",
+      "at": [
+        10,
+        3
+      ]
+    },
+    {
+      "id": "lampframe-works",
+      "type": "utility",
+      "name": "扎灯作坊",
+      "at": [
+        1,
+        4
+      ]
+    },
+    {
+      "id": "fate-c1",
+      "type": "fate",
+      "at": [
+        2,
+        4
+      ]
+    },
+    {
+      "id": "chance-c4",
+      "type": "chance",
+      "at": [
+        3,
+        4
+      ]
+    },
+    {
+      "id": "riddle-stage",
+      "type": "rest",
+      "name": "灯谜擂台",
+      "at": [
+        4,
+        4
+      ]
+    },
+    {
+      "id": "drum-station",
+      "type": "transit",
+      "name": "鼓楼站",
+      "at": [
+        5,
+        4
+      ]
+    },
+    {
+      "id": "carp-2",
+      "type": "property",
+      "district": "carp",
+      "name": "锦绣楼",
+      "at": [
+        6,
+        4
+      ]
+    },
+    {
+      "id": "east-bank-3",
+      "type": "property",
+      "district": "east-bank",
+      "name": "石阶渡口",
+      "at": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "chance-c1",
+      "type": "chance",
+      "at": [
+        8,
+        4
+      ]
+    },
+    {
+      "id": "carp-3",
+      "type": "property",
+      "district": "carp",
+      "name": "鲤跃酒家",
+      "at": [
+        9,
+        4
+      ]
+    },
+    {
+      "id": "bell-station",
+      "type": "transit",
+      "name": "钟楼站",
+      "at": [
+        10,
+        4
+      ]
+    },
+    {
+      "id": "chance-c5",
+      "type": "chance",
+      "at": [
+        11,
+        4
+      ]
+    },
+    {
+      "id": "merchant-gate",
+      "type": "toll",
+      "name": "商队关卡",
+      "fee": 40,
+      "at": [
+        12,
+        4
+      ]
+    },
+    {
+      "id": "fireworks-works",
+      "type": "utility",
+      "name": "烟花作坊",
+      "at": [
+        13,
+        4
+      ]
+    },
+    {
+      "id": "fate-c5",
+      "type": "fate",
+      "at": [
+        14,
+        4
+      ]
+    },
+    {
+      "id": "moonbridge-2",
+      "type": "property",
+      "district": "moonbridge",
+      "name": "桥西楼",
+      "at": [
+        5,
+        5
+      ]
+    },
+    {
+      "id": "starriver-2",
+      "type": "property",
+      "district": "starriver",
+      "name": "观星楼",
+      "at": [
+        10,
+        5
+      ]
+    },
+    {
+      "id": "fate-c3",
+      "type": "fate",
+      "at": [
+        5,
+        6
+      ]
+    },
+    {
+      "id": "fate-c4",
+      "type": "fate",
+      "at": [
+        10,
+        6
+      ]
+    },
+    {
+      "id": "fate-c6",
+      "type": "fate",
+      "at": [
+        1,
+        7
+      ]
+    },
+    {
+      "id": "night-gate",
+      "type": "toll",
+      "name": "巡夜关卡",
+      "fee": 40,
+      "at": [
+        2,
+        7
+      ]
+    },
+    {
+      "id": "chance-c2",
+      "type": "chance",
+      "at": [
+        3,
+        7
+      ]
+    },
+    {
+      "id": "chance-c6",
+      "type": "chance",
+      "at": [
+        4,
+        7
+      ]
+    },
+    {
+      "id": "market-station",
+      "type": "transit",
+      "name": "灯市站",
+      "at": [
+        5,
+        7
+      ]
+    },
+    {
+      "id": "glaze-2",
+      "type": "property",
+      "district": "glaze",
+      "name": "灯王楼",
+      "at": [
+        6,
+        7
+      ]
+    },
+    {
+      "id": "fate-c2",
+      "type": "fate",
+      "at": [
+        7,
+        7
+      ]
+    },
+    {
+      "id": "sugar-3",
+      "type": "property",
+      "district": "sugar",
+      "name": "麦芽糖铺",
+      "at": [
+        8,
+        7
+      ]
+    },
+    {
+      "id": "glaze-3",
+      "type": "property",
+      "district": "glaze",
+      "name": "万花镜铺",
+      "at": [
+        9,
+        7
+      ]
+    },
+    {
+      "id": "river-station",
+      "type": "transit",
+      "name": "河口站",
+      "at": [
+        10,
+        7
+      ]
+    },
+    {
+      "id": "fate-c7",
+      "type": "fate",
+      "at": [
+        11,
+        7
+      ]
+    },
+    {
+      "id": "chance-c7",
+      "type": "chance",
+      "at": [
+        12,
+        7
+      ]
+    },
+    {
+      "id": "chance-c3",
+      "type": "chance",
+      "at": [
+        13,
+        7
+      ]
+    },
+    {
+      "id": "ferry-gate",
+      "type": "toll",
+      "name": "渡口关卡",
+      "fee": 40,
+      "at": [
+        14,
+        7
+      ]
+    },
+    {
+      "id": "papercut-2",
+      "type": "property",
+      "district": "papercut",
+      "name": "剪纸社",
+      "at": [
+        5,
+        8
+      ]
+    },
+    {
+      "id": "lion-2",
+      "type": "property",
+      "district": "lion",
+      "name": "鼓乐社",
+      "at": [
+        10,
+        8
+      ]
+    },
+    {
+      "id": "opera-3",
+      "type": "property",
+      "district": "opera",
+      "name": "戏衣庄",
+      "at": [
+        5,
+        9
+      ]
+    },
+    {
+      "id": "south-mkt-3",
+      "type": "property",
+      "district": "south-mkt",
+      "name": "米面行",
+      "at": [
+        10,
+        9
+      ]
+    },
+    {
+      "id": "papercut-3",
+      "type": "property",
+      "district": "papercut",
+      "name": "红纸庄",
+      "at": [
+        5,
+        10
+      ]
+    },
+    {
+      "id": "lion-3",
+      "type": "property",
+      "district": "lion",
+      "name": "彩狮铺",
+      "at": [
+        10,
+        10
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "id": "moat-ring",
+      "name": "护城河环路（单行）",
+      "loop": true,
+      "tiles": [
+        "start",
+        "gate-1",
+        "ink-1",
+        "chance-n2",
+        "gate-2",
+        "chance-n1",
+        "kite-1",
+        "lantern-1",
+        "toll-north",
+        "kite-2",
+        "fate-n1",
+        "tea-1",
+        "fate-n2",
+        "tea-2",
+        "tea-3",
+        "lookout",
+        "east-bank-1",
+        "carp-1",
+        "east-bank-2",
+        "waterwheel",
+        "toll-east",
+        "starriver-1",
+        "chance-e1",
+        "fishlamp-1",
+        "fishlamp-2",
+        "fishlamp-3",
+        "jail",
+        "south-mkt-1",
+        "chance-s1",
+        "lion-1",
+        "south-mkt-2",
+        "fate-s1",
+        "sugar-1",
+        "glaze-1",
+        "toll-south",
+        "sugar-2",
+        "city-levy",
+        "opera-1",
+        "troupe-gate",
+        "papercut-1",
+        "opera-2",
+        "curfew",
+        "willow-1",
+        "willow-2",
+        "willow-3",
+        "chance-w1",
+        "moonbridge-1",
+        "toll-west",
+        "lampoil",
+        "academy-1",
+        "academy-2",
+        "academy-3"
+      ]
+    },
+    {
+      "id": "west-avenue",
+      "name": "西大街（南行单行）",
+      "tiles": [
+        "chance-n1",
+        "ink-2",
+        "gate-3",
+        "ink-3",
+        "drum-station",
+        "moonbridge-2",
+        "fate-c3",
+        "market-station",
+        "papercut-2",
+        "opera-3",
+        "papercut-3",
+        "city-levy"
+      ]
+    },
+    {
+      "id": "east-avenue",
+      "name": "东大街（北行单行）",
+      "tiles": [
+        "fate-s1",
+        "lion-3",
+        "south-mkt-3",
+        "lion-2",
+        "river-station",
+        "fate-c4",
+        "starriver-2",
+        "bell-station",
+        "lantern-3",
+        "kite-3",
+        "lantern-2",
+        "fate-n1"
+      ]
+    },
+    {
+      "id": "north-street",
+      "name": "北横街",
+      "twoWay": true,
+      "tiles": [
+        "lampoil",
+        "lampframe-works",
+        "fate-c1",
+        "chance-c4",
+        "riddle-stage",
+        "drum-station",
+        "carp-2",
+        "east-bank-3",
+        "chance-c1",
+        "carp-3",
+        "bell-station",
+        "chance-c5",
+        "merchant-gate",
+        "fireworks-works",
+        "fate-c5",
+        "waterwheel"
+      ]
+    },
+    {
+      "id": "south-street",
+      "name": "南横街（西行单行）",
+      "tiles": [
+        "chance-e1",
+        "ferry-gate",
+        "chance-c3",
+        "chance-c7",
+        "fate-c7",
+        "river-station",
+        "glaze-3",
+        "sugar-3",
+        "fate-c2",
+        "glaze-2",
+        "market-station",
+        "chance-c6",
+        "chance-c2",
+        "night-gate",
+        "fate-c6",
+        "chance-w1"
+      ]
+    }
+  ],
+  "decks": {
+    "chance": [
+      {
+        "id": "riddle-prize",
+        "title": "灯谜头彩",
+        "text": "你在灯会上猜中头彩灯谜，奖金 $100。",
+        "effect": {
+          "kind": "gain",
+          "amount": 100
+        }
+      },
+      {
+        "id": "rickshaw",
+        "title": "搭顺风车",
+        "text": "跳上一辆三轮车，前进 3 格。",
+        "effect": {
+          "kind": "move_steps",
+          "steps": 3
+        }
+      },
+      {
+        "id": "wrong-turn",
+        "title": "拐错路口",
+        "text": "在路口拐错了弯，沿来路后退 3 格。",
+        "effect": {
+          "kind": "move_steps",
+          "steps": -3
+        }
+      },
+      {
+        "id": "catch-metro",
+        "title": "赶末班地铁",
+        "text": "前往最近的地铁站；若已有主人，付双倍车费。",
+        "effect": {
+          "kind": "move_nearest",
+          "tileType": "transit",
+          "rentMultiplier": 2
+        }
+      },
+      {
+        "id": "back-to-gate",
+        "title": "回城门",
+        "text": "回到灯笼城门，途中经过城门照常领赏。",
+        "effect": {
+          "kind": "move_to",
+          "tile": "start"
+        }
+      },
+      {
+        "id": "night-tour",
+        "title": "夜游琉璃街",
+        "text": "去琉璃大街看灯王，前往灯王楼。",
+        "effect": {
+          "kind": "move_to",
+          "tile": "glaze-2"
+        }
+      },
+      {
+        "id": "fireworks",
+        "title": "宵禁放烟花",
+        "text": "宵禁后还在街上放烟花，直接去巡捕房，不经过城门。",
+        "effect": {
+          "kind": "go_to_jail"
+        }
+      },
+      {
+        "id": "pardon-slip",
+        "title": "巡捕通融条",
+        "text": "巡捕房的熟人给你一张通融条，可免费出狱一次。",
+        "effect": {
+          "kind": "jail_free"
+        }
+      },
+      {
+        "id": "rainy-season",
+        "title": "梅雨修屋",
+        "text": "梅雨季到了：每栋房屋修缮 $25，每座酒楼 $100。",
+        "effect": {
+          "kind": "repairs",
+          "perHouse": 25,
+          "perHotel": 100
+        }
+      },
+      {
+        "id": "parade-host",
+        "title": "主办花灯游行",
+        "text": "你牵头办花灯游行，每位玩家赞助你 $30。",
+        "effect": {
+          "kind": "collect_from_each",
+          "amount": 30
+        }
+      },
+      {
+        "id": "low-lantern",
+        "title": "灯笼挡道",
+        "text": "你家灯笼挂得太低挡住车道，罚款 $60。",
+        "effect": {
+          "kind": "pay",
+          "amount": 60
+        }
+      },
+      {
+        "id": "workshop-run",
+        "title": "去作坊取货",
+        "text": "前往最近的作坊；若已有主人，按骰子点数 ×10 付费。",
+        "effect": {
+          "kind": "move_nearest",
+          "tileType": "utility",
+          "rentMultiplier": 10
+        }
+      }
+    ],
+    "fate": [
+      {
+        "id": "old-scroll",
+        "title": "祖传字画",
+        "text": "阁楼里翻出祖传字画，卖得 $150。",
+        "effect": {
+          "kind": "gain",
+          "amount": 150
+        }
+      },
+      {
+        "id": "teahouse-share",
+        "title": "茶馆分红",
+        "text": "你入股的茶馆分红 $50。",
+        "effect": {
+          "kind": "gain",
+          "amount": 50
+        }
+      },
+      {
+        "id": "herbalist",
+        "title": "看郎中",
+        "text": "吃多了元宵闹肚子，诊金 $80。",
+        "effect": {
+          "kind": "pay",
+          "amount": 80
+        }
+      },
+      {
+        "id": "tangyuan-treat",
+        "title": "请吃汤圆",
+        "text": "你请全场吃汤圆，向每位玩家各付 $25。",
+        "effect": {
+          "kind": "pay_each",
+          "amount": 25
+        }
+      },
+      {
+        "id": "birthday",
+        "title": "生辰贺礼",
+        "text": "今天是你的生辰，每位玩家送你 $20。",
+        "effect": {
+          "kind": "collect_from_each",
+          "amount": 20
+        }
+      },
+      {
+        "id": "appraisal",
+        "title": "房产评估",
+        "text": "衙门评估房产：每栋房屋 $40，每座酒楼 $115。",
+        "effect": {
+          "kind": "repairs",
+          "perHouse": 40,
+          "perHotel": 115
+        }
+      },
+      {
+        "id": "shortcut",
+        "title": "穿小巷",
+        "text": "熟人带你穿小巷，前进 2 格。",
+        "effect": {
+          "kind": "move_steps",
+          "steps": 2
+        }
+      },
+      {
+        "id": "lost",
+        "title": "看花了眼",
+        "text": "灯太多看花了眼，沿来路后退 2 格。",
+        "effect": {
+          "kind": "move_steps",
+          "steps": -2
+        }
+      },
+      {
+        "id": "drum-tower",
+        "title": "鼓楼报时",
+        "text": "赶去鼓楼站听报时。",
+        "effect": {
+          "kind": "move_to",
+          "tile": "drum-station"
+        }
+      },
+      {
+        "id": "pardon-fate",
+        "title": "贵人相助",
+        "text": "贵人替你说情，可免费出狱一次。",
+        "effect": {
+          "kind": "jail_free"
+        }
+      },
+      {
+        "id": "forbidden",
+        "title": "误入禁苑",
+        "text": "误入王府禁苑，直接去巡捕房，不经过城门。",
+        "effect": {
+          "kind": "go_to_jail"
+        }
+      },
+      {
+        "id": "mid-autumn",
+        "title": "中秋赏钱",
+        "text": "中秋节东家发赏钱 $100。",
+        "effect": {
+          "kind": "gain",
+          "amount": 100
+        }
+      }
+    ]
+  }
+}

@@ -5,6 +5,7 @@ import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { Server } from 'socket.io';
 import type { ClientIntent, RoomSettings } from '@rento/shared';
+import { MapRegistry, resolveMapsDir } from './maps.js';
 import { RoomManager } from './roomManager.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -26,6 +27,10 @@ function resolveClientDist(): string | null {
 }
 
 async function bootstrap() {
+  const mapsDir = resolveMapsDir();
+  if (!mapsDir) throw new Error('maps/ directory with *.map.json not found (set MAPS_DIR)');
+  const maps = MapRegistry.load(mapsDir);
+
   const fastify = Fastify({ logger: false });
 
   const io = new Server(fastify.server, {
@@ -38,13 +43,14 @@ async function bootstrap() {
     pingTimeout: 20000,
   });
 
-  const roomManager = new RoomManager(io);
+  const roomManager = new RoomManager(io, maps);
 
   fastify.get('/healthz', async () => {
     const mem = process.memoryUsage();
     return {
       ok: true,
       rooms: roomManager.getRoomCount(),
+      maps: maps.size,
       rssMB: Math.round(mem.rss / 1024 / 1024),
       heapUsedMB: Math.round(mem.heapUsed / 1024 / 1024),
     };
@@ -69,6 +75,11 @@ async function bootstrap() {
   }
 
   io.on('connection', (socket) => {
+    socket.emit('maps:list', maps.summaries());
+    socket.on('maps:list', (ack?: (res: unknown) => void) => {
+      ack?.(maps.summaries());
+    });
+
     socket.on(
       'room:create',
       (

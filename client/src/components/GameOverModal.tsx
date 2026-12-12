@@ -1,74 +1,85 @@
-import { RotateCcw, Trophy } from 'lucide-react';
-import { getPlayerNetWorth } from '@rento/shared';
-import type { PublicRoomState } from '@rento/shared';
+import { motion } from 'framer-motion';
+import type { ClientIntent, PublicRoomState } from '@rento/shared';
+import type { CompiledMap } from '@rento/shared/map';
+import { formatMoney } from '../lib/theme';
+import { netWorth, ownedTileIndices } from '../lib/rules';
+import { Btn, PlayerToken } from './ui';
 
 export function GameOverModal({
-  roomState,
-  onPlayAgain,
+  state,
+  map,
+  onIntent,
   onLeave,
 }: {
-  roomState: PublicRoomState;
-  onPlayAgain: () => void;
+  state: PublicRoomState;
+  map: CompiledMap;
+  onIntent: (intent: ClientIntent) => void;
   onLeave: () => void;
 }) {
-  if (roomState.phase !== 'GAME_OVER') return null;
-
-  const winner = roomState.players.find((p) => p.id === roomState.winnerId);
-  const me = roomState.players.find((p) => p.id === roomState.youPlayerId);
-  const sorted = [...roomState.players].sort((a, b) => {
-    if (a.bankrupt !== b.bankrupt) return a.bankrupt ? 1 : -1;
-    return getPlayerNetWorth(roomState as never, b.id) - getPlayerNetWorth(roomState as never, a.id);
-  });
+  if (state.phase !== 'GAME_OVER') return null;
+  const me = state.players.find((p) => p.id === state.youPlayerId);
+  const winner = state.players.find((p) => p.id === state.winnerId);
+  const ranked = [...state.players].sort(
+    (a, b) => Number(a.bankrupt) - Number(b.bankrupt) || netWorth(state, map, b.id) - netWorth(state, map, a.id)
+  );
+  const reasonLabel =
+    state.endReason === 'GOAL'
+      ? `身家达到 ${formatMoney(state.settings.goalNetWorth ?? 0)}`
+      : state.endReason === 'ROUND_LIMIT'
+      ? `${state.settings.turnLimit} 回合到，比身家`
+      : state.endReason === 'LAST_STANDING'
+      ? '其他人都破产了'
+      : '对局结束';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-md rounded-3xl border border-amber-400/50 bg-slate-900 p-6 text-center shadow-2xl">
-        <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-400/20 text-amber-300">
-          <Trophy className="h-9 w-9" />
-        </div>
-        <h2 className="text-2xl font-black text-white">对局结束！</h2>
-        {winner && (
-          <p className="mt-1 text-sm font-semibold text-amber-300">
-            🎉 {winner.avatarIcon} {winner.name} 称霸地产界，获得最终胜利！
-          </p>
-        )}
-
-        <div className="mt-5 space-y-2 text-left text-xs">
-          {sorted.map((p, idx) => (
-            <div
-              key={p.id}
-              className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/70 px-3.5 py-2.5"
-            >
-              <div className="flex items-center gap-2">
-                <span className="font-mono font-bold text-slate-400">#{idx + 1}</span>
-                <span>{p.avatarIcon}</span>
-                <span className="font-bold text-white">{p.name}</span>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/70 p-6">
+      <motion.div
+        initial={{ scale: 0.7, rotate: -8, opacity: 0 }}
+        animate={{ scale: 1, rotate: -1.5, opacity: 1 }}
+        transition={{ type: 'spring', stiffness: 260, damping: 18 }}
+        className="w-full max-w-lg border-4 border-ink bg-paper shadow-hard-xl"
+      >
+        <div className="dots-pink border-b-4 border-ink px-6 pb-5 pt-6 text-center">
+          <div className="inline-block bg-ink px-2 py-1 font-mono text-xs font-bold text-brand-yellow">
+            {reasonLabel}
+          </div>
+          {winner && (
+            <div className="mt-3 flex items-center justify-center gap-3">
+              <PlayerToken player={winner} size={52} />
+              <div
+                className="text-stroke font-display text-[56px] leading-none text-brand-yellow"
+                style={{ textShadow: '5px 5px 0 #111' }}
+              >
+                {winner.name} 赢了
               </div>
-              <span className="font-mono font-bold text-emerald-400">
-                {p.bankrupt ? '破产' : `$${getPlayerNetWorth(roomState as never, p.id)}`}
-              </span>
             </div>
-          ))}
-        </div>
-
-        <div className="mt-6 flex gap-2">
-          {me?.isHost && (
-            <button
-              onClick={onPlayAgain}
-              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 py-3 text-sm font-bold text-slate-950 hover:bg-emerald-400"
-            >
-              <RotateCcw className="h-4 w-4" />
-              再来一局
-            </button>
           )}
-          <button
-            onClick={onLeave}
-            className="flex-1 rounded-xl bg-slate-800 py-3 text-sm font-semibold text-slate-200 hover:bg-slate-700"
-          >
-            退出房间
-          </button>
         </div>
-      </div>
+        <ol className="flex flex-col gap-2 px-6 py-5">
+          {ranked.map((p, i) => (
+            <li
+              key={p.id}
+              className={`flex items-center gap-3 border-3 border-ink px-3 py-2 ${p.id === winner?.id ? 'bg-brand-yellow' : 'bg-white'} ${
+                p.bankrupt ? 'opacity-50' : ''
+              }`}
+            >
+              <span className="w-6 font-latin text-xl">{i + 1}</span>
+              <PlayerToken player={p} size={26} />
+              <span className="flex-1 truncate font-black">{p.name}</span>
+              <span className="text-xs font-bold">{p.bankrupt ? '破产' : `${ownedTileIndices(state, p.id).length} 块地`}</span>
+              <span className="w-24 text-right font-mono font-bold">{formatMoney(netWorth(state, map, p.id))}</span>
+            </li>
+          ))}
+        </ol>
+        <div className="flex justify-end gap-3 border-t-3 border-ink bg-white px-6 py-4">
+          <Btn onClick={onLeave}>离开房间</Btn>
+          {me?.isHost && (
+            <Btn tone="pink" onClick={() => onIntent({ type: 'PLAY_AGAIN' })}>
+              再来一局
+            </Btn>
+          )}
+        </div>
+      </motion.div>
     </div>
   );
 }

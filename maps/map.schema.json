@@ -1,0 +1,302 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://rento-fortune.local/maps/map.schema.json",
+  "title": "Rento Fortune 地图",
+  "description": "Rento Fortune 的地图文件（formatVersion 1）。所有引用都用语义 id；路线写成格子 id 序列，同一格出现在多条路线里就是岔路口或汇合点；地价和租金默认按区的档位自动计算。写完用 `npm run map:check -- <文件>` 校验，用 `npm run map:render -- <文件>` 生成预览图。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "name", "districts", "tiles", "routes"],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "指向本 schema 的路径，供编辑器补全和提示，例如 \"./map.schema.json\"。"
+    },
+    "formatVersion": {
+      "const": 1,
+      "description": "地图格式版本，目前固定为 1。"
+    },
+    "id": {
+      "$ref": "#/definitions/id",
+      "description": "地图 id，小写字母、数字和连字符，例如 \"cloud-harbor\"。"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "地图显示名，例如 \"云港\"。"
+    },
+    "description": {
+      "type": "string",
+      "description": "一两句话介绍地图的主题和路线特点。"
+    },
+    "rules": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "本地图的基础规则；省略的字段使用默认值。",
+      "properties": {
+        "startCash": { "type": "integer", "minimum": 0, "description": "每位玩家的初始现金，默认 1500。" },
+        "passStartBonus": { "type": "integer", "minimum": 0, "description": "经过起点的奖励，默认 200。" },
+        "jailBail": { "type": "integer", "minimum": 0, "description": "保释金，默认 50。" },
+        "maxJailTurns": { "type": "integer", "minimum": 1, "maximum": 10, "description": "最多服刑回合数，默认 3。" },
+        "rentScale": { "type": "number", "minimum": 0.25, "maximum": 4, "description": "默认租金表的倍数（地产和车站），默认 1。岔路多的大地图上玩家容易绕开别人的地，可调高让每次踩中都有分量；格子上直接写了 rent 的不受影响。" },
+        "goalNetWorth": { "type": "integer", "minimum": 0, "description": "胜利目标：玩家在自己回合结束时净资产（现金 + 地产和房屋的变现价值）达到这个数就立即获胜。不写或 0 表示不设目标；设了必须大于 startCash，常见是起始资金的 2–3 倍。房主可在大厅里改。" }
+      }
+    },
+    "districts": {
+      "type": "array",
+      "description": "区（同色地产组）。集齐一个区的全部地产才能盖房；每个区建议 2–4 块地产。",
+      "items": { "$ref": "#/definitions/district" }
+    },
+    "tiles": {
+      "type": "array",
+      "description": "所有格子。顺序不影响行走方向，行走方向由 routes 决定。",
+      "items": { "$ref": "#/definitions/tile" }
+    },
+    "routes": {
+      "type": "array",
+      "minItems": 1,
+      "description": "路线。每条路线是按行进方向排列的格子 id；同一格出现在多条路线里，它就是岔路口（多个出口）或汇合点（多个入口）。至少要有一条经过起点的环形路线。",
+      "items": { "$ref": "#/definitions/route" }
+    },
+    "decks": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "卡组。地图上有 chance / fate 格子时，对应卡组不能为空。",
+      "properties": {
+        "chance": {
+          "type": "array",
+          "description": "机会卡组，踩到 chance 格时抽取。",
+          "items": { "$ref": "#/definitions/card" }
+        },
+        "fate": {
+          "type": "array",
+          "description": "命运卡组，踩到 fate 格时抽取。",
+          "items": { "$ref": "#/definitions/card" }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "description": "语义 id：小写字母、数字和连字符，以字母或数字开头，例如 \"tea-lane\"。"
+    },
+    "coord": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "type": "integer", "minimum": 0 },
+      "description": "网格坐标 [x, y]：x 向右、y 向下，非负整数。同一路线里前后两格必须上下左右相邻（距离 1）。"
+    },
+    "tileType": {
+      "type": "string",
+      "enum": ["start", "property", "transit", "utility", "chance", "fate", "tax", "toll", "jail", "go_to_jail", "rest"],
+      "description": "格子类型：start 起点（唯一）；property 地产（需 district 和 name）；transit 车站（按拥有数量收租）；utility 公用事业（按骰子点数收租）；chance 机会；fate 命运；tax 税务（付 amount）；toll 收费站（付 fee）；jail 监狱（唯一）；go_to_jail 直接入狱；rest 休息区。"
+    },
+    "district": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "color", "tier"],
+      "properties": {
+        "id": { "$ref": "#/definitions/id", "description": "区 id，例如 \"old-town\"。" },
+        "name": { "type": "string", "minLength": 1, "description": "区的显示名，例如 \"老城\"。" },
+        "color": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "区的主色，#RRGGBB。各区颜色要能一眼区分。"
+        },
+        "tier": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8,
+          "description": "档位 1–8，决定该区地产的默认地价、房价和租金。档位 1 最便宜（约 $60），档位 8 最贵（约 $380）。"
+        },
+        "description": { "type": "string", "description": "区的简介。" }
+      }
+    },
+    "tile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "at"],
+      "properties": {
+        "id": { "$ref": "#/definitions/id", "description": "格子 id，在整张地图里唯一，例如 \"tea-lane\"。" },
+        "type": { "$ref": "#/definitions/tileType" },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "显示名，2–5 个字最好排版。property / transit / utility 必填，其余类型有默认名。"
+        },
+        "at": { "$ref": "#/definitions/coord" },
+        "district": {
+          "type": "string",
+          "description": "所属区的 id。仅 property 使用，且必填。"
+        },
+        "tags": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "自由标签，例如 [\"seaside\"]，供卡牌的 move_nearest 按标签找格子。"
+        },
+        "price": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "覆盖默认地价（property / transit / utility）。不填就按档位自动计算。"
+        },
+        "houseCost": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "覆盖默认每栋房屋造价（仅 property）。"
+        },
+        "rent": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0 },
+          "description": "覆盖默认租金表。property 必须正好 6 个数 [空地, 1 栋, 2 栋, 3 栋, 4 栋, 酒店]；transit 按拥有车站数量 [1 座, 2 座, …]；utility 是骰子点数倍数 [1 座, 2 座, …]。"
+        },
+        "fee": { "type": "integer", "minimum": 0, "description": "收费站（toll）的过路费，默认 50。" },
+        "amount": { "type": "integer", "minimum": 0, "description": "税务格（tax）的税额，默认 100。" },
+        "description": { "type": "string", "description": "格子的简介或风味文字。" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "property" } } },
+          "then": { "required": ["name", "district"] }
+        },
+        {
+          "if": { "properties": { "type": { "enum": ["transit", "utility"] } } },
+          "then": { "required": ["name"] }
+        }
+      ]
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "tiles"],
+      "properties": {
+        "id": { "$ref": "#/definitions/id", "description": "路线 id，例如 \"ring\"、\"sea-bridge\"。" },
+        "name": { "type": "string", "description": "路线显示名，例如 \"跨海大桥\"。" },
+        "loop": {
+          "type": "boolean",
+          "description": "true 表示首尾相连成环（最后一格通向第一格，首尾也必须相邻）。主路线通常是环；支线通常不是环，而是从主路线上的一格出发、在主路线上的另一格结束。"
+        },
+        "twoWay": {
+          "type": "boolean",
+          "description": "true 表示双向通行（像城市街道）：除了按 tiles 顺序的方向，也能反着走。引擎禁止掉头（不能立刻走回刚来的格子），所以双向街道的尽头必须接到别的路上，否则会被判为死胡同。适合做城市街区网格：多条双向街道交叉的格子会自动变成岔路口。"
+        },
+        "tiles": {
+          "type": "array",
+          "minItems": 2,
+          "items": { "type": "string" },
+          "description": "按行进方向排列的格子 id。一条路线里每格只能出现一次；前后两格必须坐标相邻。"
+        }
+      }
+    },
+    "card": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "text", "effect"],
+      "properties": {
+        "id": { "$ref": "#/definitions/id", "description": "卡牌 id，在两个卡组之间也要唯一。" },
+        "title": { "type": "string", "minLength": 1, "description": "卡牌标题，例如 \"台风过境\"。" },
+        "text": { "type": "string", "minLength": 1, "description": "给玩家看的说明文字，要和 effect 一致。" },
+        "effect": { "$ref": "#/definitions/effect" }
+      }
+    },
+    "effect": {
+      "description": "卡牌效果，按 kind 区分。",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "amount"],
+          "properties": {
+            "kind": { "const": "gain", "description": "从银行获得现金。" },
+            "amount": { "type": "integer", "minimum": 1, "description": "金额。" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "amount"],
+          "properties": {
+            "kind": { "const": "pay", "description": "向银行支付现金。" },
+            "amount": { "type": "integer", "minimum": 1, "description": "金额。" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "tile"],
+          "properties": {
+            "kind": { "const": "move_to", "description": "前进到指定格子。" },
+            "tile": { "type": "string", "description": "目标格子的 id。" },
+            "collectStartBonus": { "type": "boolean", "description": "途中经过起点时是否领奖励，默认 true。" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "steps"],
+          "properties": {
+            "kind": { "const": "move_steps", "description": "移动若干步。" },
+            "steps": { "type": "integer", "description": "正数前进；负数后退，后退时沿玩家来时的路径原路返回。" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": {
+            "kind": { "const": "move_nearest", "description": "前进到前方最近的、符合条件的格子。tileType 和 tag 至少填一个。" },
+            "tileType": { "$ref": "#/definitions/tileType" },
+            "tag": { "type": "string", "description": "按格子的 tags 查找。" },
+            "rentMultiplier": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "目标有主时的租金倍数；对 utility 表示骰子点数乘以该数。"
+            }
+          },
+          "anyOf": [{ "required": ["tileType"] }, { "required": ["tag"] }]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": { "kind": { "const": "go_to_jail", "description": "立即入狱，不领经过起点的奖励。地图必须有监狱。" } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": { "kind": { "const": "jail_free", "description": "获得一张出狱卡，可保留或交易。" } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "perHouse", "perHotel"],
+          "properties": {
+            "kind": { "const": "repairs", "description": "按自己的房屋和酒店数量付维修费。" },
+            "perHouse": { "type": "integer", "minimum": 0, "description": "每栋房屋的费用。" },
+            "perHotel": { "type": "integer", "minimum": 0, "description": "每座酒店的费用。" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "amount"],
+          "properties": {
+            "kind": { "const": "collect_from_each", "description": "每位其他玩家付给你一笔钱。" },
+            "amount": { "type": "integer", "minimum": 1, "description": "每人金额。" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "amount"],
+          "properties": {
+            "kind": { "const": "pay_each", "description": "你付给每位其他玩家一笔钱。" },
+            "amount": { "type": "integer", "minimum": 1, "description": "每人金额。" }
+          }
+        }
+      ]
+    }
+  }
+}

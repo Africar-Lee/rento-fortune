@@ -14,7 +14,8 @@
     "strict": true,
     "baseUrl": ".",
     "paths": {
-      "@rento/shared": ["../shared/index.ts"]
+      "@rento/shared": ["../shared/index.ts"],
+      "@rento/shared/map": ["../shared/map/index.ts"]
     }
   },
   "include": ["src", "../shared"]
