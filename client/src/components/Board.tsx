@@ -3,11 +3,11 @@ import { AnimatePresence, motion } from 'framer-motion';
 import type { ClientIntent, PublicPlayer, PublicRoomState } from '@rento/shared';
 import type { CompiledMap, CompiledTile } from '@rento/shared/map';
 import type { BoardGeometry, CellRect } from '../lib/layout';
-import { BRAND, INK, formatMoney, inkOn } from '../lib/theme';
+import { BRAND, INK, formatMoney, inkOn, tokenShapeOf } from '../lib/theme';
 import { currentRent, districtColor, type ManagePerms } from '../lib/rules';
 import { TYPE_STYLE, tileNameFontSize, tileSizes } from '../lib/tileStyle';
 import type { GameEvents, StampTone } from '../hooks/useGameEvents';
-import { PlayerToken, TileIcon } from './ui';
+import { PlayerToken, TileIcon, TokenGlyph } from './ui';
 import { TileInspector } from './TileInspector';
 
 
@@ -344,11 +344,19 @@ export function Board({
                     </div>
                     {owner && (
                       <div
-                        className="flex shrink-0 items-center justify-center truncate border-t-3 border-ink px-[2px] font-mono font-bold leading-none"
+                        className="flex shrink-0 items-center justify-center gap-[3px] border-t-3 border-ink px-[2px] font-mono font-bold leading-none"
                         style={{ height: ownerBarH, background: owner.avatarColor, color: inkOn(owner.avatarColor), fontSize: subFs }}
                         title={`地主 ${owner.name}`}
                       >
-                        {sub}
+                        {/* The owner's token shape, so ownership never depends on colour alone. */}
+                        <TokenGlyph
+                          color="#FFFFFF"
+                          shape={tokenShapeOf(owner.avatarIcon)}
+                          glyph=""
+                          size={Math.max(10, Math.round(ownerBarH * 0.72))}
+                          title={owner.name}
+                        />
+                        <span className="min-w-0 truncate">{sub}</span>
                       </div>
                     )}
                     {step !== undefined && (

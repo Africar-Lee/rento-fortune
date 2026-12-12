@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SimSummary } from '@rento/shared';
 import type { MapDef } from '@rento/shared/map';
-import { formatMoney } from '../../lib/theme';
+import { districtTint, formatMoney } from '../../lib/theme';
 import { Btn } from '../../components/ui';
 import { Row, SectionTitle, Select, Toggle } from '../fields';
 import type { SimMessage, SimRequest } from '../sim.worker';
@@ -82,7 +82,10 @@ export function SimPanel({
   const stale = result && result.defKey !== JSON.stringify(def);
   const finished = s ? s.games - s.ends.stuck : 0;
   const districtName = (id: string) => def.districts.find((d) => d.id === id)?.name ?? id;
-  const districtColor = (id: string) => def.districts.find((d) => d.id === id)?.color ?? '#DDD';
+  const districtColor = (id: string) => {
+    const color = def.districts.find((d) => d.id === id)?.color;
+    return color ? districtTint(color) : '#DDD';
+  };
   const maxRent = s ? Math.max(1, ...Object.values(s.districtRent)) : 1;
 
   return (

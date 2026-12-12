@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import { Minus, Plus, Scan } from 'lucide-react';
 import { DEFAULT_TILE_NAMES, type MapDef, type MapTile, type MapTileType } from '@rento/shared/map';
-import { BRAND, INK, formatMoney } from '../lib/theme';
+import { BRAND, INK, districtTint, formatMoney } from '../lib/theme';
 import { TYPE_STYLE, tileNameFontSize, tileSizes } from '../lib/tileStyle';
 import { TileIcon } from '../components/ui';
 import type { Derived } from './derive';
@@ -186,7 +186,8 @@ export function EditorCanvas({
     return m;
   }, [derived.tiles]);
 
-  const districtColor = useMemo(() => new Map(def.districts.map((d) => [d.id, d.color])), [def.districts]);
+  // Drawn as light tints, as in the game.
+  const districtColor = useMemo(() => new Map(def.districts.map((d) => [d.id, districtTint(d.color)])), [def.districts]);
 
   /* ---------------- Interaction ---------------- */
   const [hover, setHover] = useState<Cell | null>(null);

@@ -11,7 +11,7 @@ import type {
 } from '@rento/shared';
 import { DEFAULT_HOUSE_RULES, compileMap, type CompiledMap, type MapDef, type MapTile, type MapRoute } from '@rento/shared/map';
 import cloudHarborJson from '../../../maps/cloud-harbor.map.json';
-import { BRAND } from '../lib/theme';
+import { PLAYER_COLORS } from '../lib/theme';
 
 export const cloudHarborDef = cloudHarborJson as unknown as MapDef;
 export const cloudHarbor: CompiledMap = compileMap(cloudHarborDef);
@@ -178,10 +178,10 @@ function byId(map: CompiledMap, id: string): number {
 export function cloudHarborState(): PublicRoomState {
   const m = cloudHarbor;
   const players = [
-    player({ id: 'p1', name: '阿南', avatarColor: BRAND.red, avatarIcon: 'square', isHost: true, cash: 1240, position: byId(m, 'lighthouse-road'), getOutOfJailCards: 1 }),
-    player({ id: 'p2', name: '小鲸', avatarColor: BRAND.blue, avatarIcon: 'circle', cash: 980, position: byId(m, 'clock-street') }),
-    player({ id: 'p3', name: 'AI 富豪 1', avatarColor: BRAND.lime, avatarIcon: 'diamond', isAI: true, cash: 2130, position: byId(m, 'clock-street') }),
-    player({ id: 'p4', name: '老周', avatarColor: BRAND.violet, avatarIcon: 'hexagon', cash: 410, position: byId(m, 'coast-guard'), inJail: true, jailTurns: 1, connected: false }),
+    player({ id: 'p1', name: '阿南', avatarColor: PLAYER_COLORS[0], avatarIcon: 'square', isHost: true, cash: 1240, position: byId(m, 'lighthouse-road'), getOutOfJailCards: 1 }),
+    player({ id: 'p2', name: '小鲸', avatarColor: PLAYER_COLORS[1], avatarIcon: 'circle', cash: 980, position: byId(m, 'clock-street') }),
+    player({ id: 'p3', name: 'AI 富豪 1', avatarColor: PLAYER_COLORS[2], avatarIcon: 'diamond', isAI: true, cash: 2130, position: byId(m, 'clock-street') }),
+    player({ id: 'p4', name: '老周', avatarColor: PLAYER_COLORS[3], avatarIcon: 'hexagon', cash: 410, position: byId(m, 'coast-guard'), inJail: true, jailTurns: 1, connected: false }),
   ];
   const own = (id: string, ownerId: string, houses = 0, mortgaged = false) => [byId(m, id), { ownerId, houses, mortgaged }] as const;
   const properties = Object.fromEntries([

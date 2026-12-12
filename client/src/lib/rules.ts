@@ -4,7 +4,7 @@
  */
 import type { CompiledMap, CompiledTile } from '@rento/shared/map';
 import type { PropertyOwnership, PublicPlayer, PublicRoomState } from '@rento/shared';
-import { formatMoney } from './theme';
+import { districtTint, formatMoney } from './theme';
 import { levelLabel, revisitCanUpgrade, roomHouseRules } from './houseRules';
 
 export function tileAt(map: CompiledMap, index: number): CompiledTile | undefined {
@@ -191,9 +191,11 @@ export function describeLanding(
   }
 }
 
+/** The tile's district colour as the game draws it: a light tint (see districtTint). */
 export function districtColor(map: CompiledMap, tile: CompiledTile | undefined): string | null {
   if (!tile?.district) return null;
-  return map.districts.find((d) => d.id === tile.district)?.color ?? null;
+  const color = map.districts.find((d) => d.id === tile.district)?.color;
+  return color ? districtTint(color) : null;
 }
 
 export function districtName(map: CompiledMap, districtId: string | null): string {

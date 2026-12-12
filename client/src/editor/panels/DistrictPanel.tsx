@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { tierBasePrice, type MapDef } from '@rento/shared/map';
-import { formatMoney } from '../../lib/theme';
+import { districtTint, formatMoney } from '../../lib/theme';
 import { Btn } from '../../components/ui';
 import { CommitInput, Empty, Row, Select, SectionTitle, TextInput } from '../fields';
 import { DISTRICT_PALETTE, addDistrict, deleteDistrict, patchDistrict, renameDistrictId } from '../model';
@@ -58,7 +58,7 @@ export function DistrictPanel({
                 aria-label="换颜色"
                 onClick={() => setPaletteFor(paletteFor === d.id ? null : d.id)}
                 className="h-8 w-8 shrink-0 border-3 border-ink"
-                style={{ background: d.color }}
+                style={{ background: districtTint(d.color) }}
               />
               <div className="min-w-0 flex-1">
                 <TextInput value={d.name} maxLength={8} onChange={(v) => apply((x) => patchDistrict(x, d.id, { name: v }), g('name'))} />
@@ -92,7 +92,7 @@ export function DistrictPanel({
                       setPaletteFor(null);
                     }}
                     className={`h-6 w-6 border-2 border-ink ${c.toUpperCase() === d.color.toUpperCase() ? 'ring-2 ring-ink ring-offset-1' : ''}`}
-                    style={{ background: c }}
+                    style={{ background: districtTint(c) }}
                   />
                 ))}
               </div>

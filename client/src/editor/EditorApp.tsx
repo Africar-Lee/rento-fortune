@@ -46,6 +46,7 @@ import { CardsPanel } from './panels/CardsPanel';
 import { JsonPanel } from './panels/JsonPanel';
 import { IssuesPanel } from './panels/IssuesPanel';
 import { SimPanel, type SimResult } from './panels/SimPanel';
+import { districtTint } from '../lib/theme';
 
 type Tab = 'tile' | 'district' | 'route' | 'rules' | 'cards' | 'json' | 'issues' | 'sim';
 
@@ -413,7 +414,7 @@ export default function EditorApp() {
                     brushDistrict === d.id ? 'bg-ink text-brand-yellow' : 'bg-white'
                   }`}
                 >
-                  <span className="h-3.5 w-3.5 shrink-0 border-2 border-ink" style={{ background: d.color }} />
+                  <span className="h-3.5 w-3.5 shrink-0 border-2 border-ink" style={{ background: districtTint(d.color) }} />
                   <span className="truncate">{d.name}</span>
                   <span className="ml-auto font-mono text-[10px]">{d.tier}档</span>
                 </button>

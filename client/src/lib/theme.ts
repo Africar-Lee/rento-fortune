@@ -15,17 +15,36 @@ export const BRAND = {
   blue: '#3A86FF',
 } as const;
 
-/** Player colours offered in the lobby. Black text stays readable on all of them. */
+/**
+ * Player colours offered in the lobby. They are deep (lightness 0.10–0.16, white text ≥ 4.9:1)
+ * so a lot's owner never looks like its district, whose colour the board draws as a light tint.
+ * Keep the first seven in sync with AVATAR_PRESETS in shared/presets.ts.
+ */
 export const PLAYER_COLORS = [
-  BRAND.red,
-  BRAND.blue,
-  BRAND.lime,
-  BRAND.violet,
-  BRAND.yellow,
-  BRAND.pink,
-  BRAND.teal,
-  BRAND.orange,
+  '#D62839', // red
+  '#1F4FD1', // blue
+  '#0F7A45', // green
+  '#6D28D9', // violet
+  '#C2410C', // orange
+  '#BE185D', // magenta
+  '#0E7490', // teal
+  '#8A4B0F', // brown
 ] as const;
+
+/**
+ * How the game draws a district colour: mixed 55% toward white, so district bands stay light
+ * and the deep player colours (owner bars, tokens) stand apart from them by lightness.
+ */
+export function districtTint(hex: string, amount = 0.55): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  const mix = (c: number) => Math.round(c + (255 - c) * amount);
+  const r = mix((n >> 16) & 255);
+  const g = mix((n >> 8) & 255);
+  const b = mix(n & 255);
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0').toUpperCase()}`;
+}
 
 /** Token shapes, sent to the server as `avatarIcon`. Unknown values (old emoji presets) map to a stable shape. */
 export const TOKEN_SHAPES = ['square', 'circle', 'diamond', 'hexagon', 'octagon', 'pentagon', 'shield'] as const;

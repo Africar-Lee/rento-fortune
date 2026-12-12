@@ -1,6 +1,6 @@
 import type { ClientIntent, PublicRoomState } from '@rento/shared';
 import type { CompiledMap } from '@rento/shared/map';
-import { formatMoney } from '../lib/theme';
+import { districtTint, formatMoney } from '../lib/theme';
 import {
   districtColor,
   districtHasHouses,
@@ -61,7 +61,7 @@ export function PropertyModal({
           return (
             <section key={key}>
               <div className="mb-1.5 flex items-center gap-2 font-black">
-                <span className="h-4 w-4 border-2 border-ink" style={{ background: district?.color ?? '#fff' }} aria-hidden="true" />
+                <span className="h-4 w-4 border-2 border-ink" style={{ background: district ? districtTint(district.color) : '#fff' }} aria-hidden="true" />
                 {district?.name ?? (key === '~transit' ? '交通' : '公用事业')}
                 {district && (
                   <span className={`px-1 text-[11px] ${mono ? 'bg-brand-lime' : 'bg-white'} border-2 border-ink`}>

@@ -2,7 +2,7 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { X } from 'lucide-react';
 import type { PublicPlayer } from '@rento/shared';
 import type { MapTileType } from '@rento/shared/map';
-import { INK, playerGlyph, tokenShapeOf, type TokenShape } from '../lib/theme';
+import { INK, inkOn, playerGlyph, tokenShapeOf, type TokenShape } from '../lib/theme';
 
 /* ------------------------------------------------------------------ */
 /* Buttons                                                             */
@@ -173,7 +173,7 @@ export function TokenGlyph({
         dominantBaseline="central"
         fontSize={shape === 'diamond' ? 13 : 16}
         fontWeight={900}
-        fill={INK}
+        fill={inkOn(color)}
         style={{ fontFamily: '"PingFang SC","Microsoft YaHei",system-ui,sans-serif' }}
       >
         {glyph}

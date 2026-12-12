@@ -8,7 +8,7 @@ import {
   type MapTileType,
 } from '@rento/shared/map';
 import { TILE_TYPE_LABELS, TYPE_STYLE } from '../../lib/tileStyle';
-import { formatMoney } from '../../lib/theme';
+import { districtTint, formatMoney } from '../../lib/theme';
 import { Btn, TileIcon } from '../../components/ui';
 import type { Derived } from '../derive';
 import { CommitInput, Empty, NumberInput, NumberListInput, Row, Select, SectionTitle, TextInput } from '../fields';
@@ -60,7 +60,8 @@ export function TilePanel({
   const set = (patch: Partial<MapTile>, field: string) => apply((d) => patchTile(d, tile.id, patch), g(field));
   const routes = def.routes.filter((r) => r.tiles?.includes(tile.id));
   const style = TYPE_STYLE[tile.type];
-  const band = tile.type === 'property' ? def.districts.find((d) => d.id === tile.district)?.color : undefined;
+  const bandBase = tile.type === 'property' ? def.districts.find((d) => d.id === tile.district)?.color : undefined;
+  const band = bandBase ? districtTint(bandBase) : undefined;
 
   return (
     <div className="flex flex-col gap-3.5">
