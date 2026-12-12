@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import type { ClientIntent, PublicPlayer, PublicRoomState } from '@rento/shared';
 import type { CompiledMap, CompiledTile, MapTileType } from '@rento/shared/map';
 import type { BoardGeometry, CellRect } from '../lib/layout';
-import { BRAND, INK, formatMoney } from '../lib/theme';
+import { BRAND, INK, formatMoney, inkOn } from '../lib/theme';
 import { currentRent, districtColor, type ManagePerms } from '../lib/rules';
 import type { GameEvents, StampTone } from '../hooks/useGameEvents';
 import { PlayerToken, TileIcon } from './ui';
@@ -90,7 +90,7 @@ export function Board({
 
   const { cols, rows, minX, minY } = geometry;
   const FRAME = 14;
-  const fitCell = Math.floor(Math.min((vp.w - FRAME * 2 - 24) / cols, (vp.h - FRAME * 2 - 24) / rows));
+  const fitCell = Math.floor(Math.min((vp.w - FRAME * 2 - 40) / cols, (vp.h - FRAME * 2 - 40) / rows));
   const baseCell = clamp(fitCell, vp.w < 700 ? 30 : 40, 116);
   const cell = Math.round(baseCell * zoom);
   const W = cols * cell;
@@ -202,6 +202,7 @@ export function Board({
   }, [pending, hoverOption]);
 
   const targetIdx = state.auction?.tileIndex ?? state.pendingTileIndex;
+  const hereIdx = current && !current.bankrupt ? displayPos[current.id] ?? current.position : null;
   const diceTotal = state.lastDice ? state.lastDice[0] + state.lastDice[1] : 7;
 
   // Follow the moving token when the board is zoomed past the viewport.
@@ -228,15 +229,17 @@ export function Board({
   const subFs = clamp(Math.round(cell * 0.135), 9, 13);
   const bandH = clamp(Math.round(cell * 0.18), 8, 17);
   const iconSize = clamp(Math.round(cell * 0.28), 14, 26);
-  const tokenSize = clamp(Math.round(cell * 0.36), 18, 34);
-  const chip = clamp(Math.round(cell * 0.24), 14, 22);
+  const tokenSize = clamp(Math.round(cell * 0.66), 28, 66);
+  const houseBadge = clamp(Math.round(cell * 0.32), 16, 30);
+  const ownerBarH = clamp(Math.round(cell * 0.27), 14, 26);
+  const youFs = clamp(Math.round(cell * 0.19), 11, 15);
   const road = clamp(Math.round(cell * 0.22), 8, 22);
   const arrow = clamp(Math.round(cell * 0.17), 9, 18);
 
   return (
     <div className="relative h-full w-full">
       <div ref={viewportRef} className="h-full w-full overflow-auto">
-        <div className="flex min-h-full min-w-full items-center justify-center p-3">
+        <div className="flex min-h-full min-w-full items-center justify-center p-5">
           <div
             className="dots-paper relative shrink-0 border-4 border-ink shadow-hard-xl"
             style={{ width: W + FRAME * 2, height: H + FRAME * 2, padding: FRAME }}
@@ -291,6 +294,7 @@ export function Board({
                 const owner = own ? state.players.find((p) => p.id === own.ownerId) : undefined;
                 const band = t.type === 'property' ? districtColor(map, t) : null;
                 const isTarget = targetIdx === t.index;
+                const isHere = hereIdx === t.index;
                 const optIdx = optionByTile.get(t.index);
                 const step = previewSteps.get(t.index);
                 const ownable = t.type === 'property' || t.type === 'transit' || t.type === 'utility';
@@ -326,32 +330,16 @@ export function Board({
                       height: card,
                       background: own?.mortgaged ? undefined : style.bg,
                       color: style.fg,
-                      boxShadow: isTarget ? `inset 0 0 0 4px ${INK}, 0 0 0 3px ${BRAND.yellow}` : undefined,
-                      zIndex: isTarget ? 3 : 1,
+                      boxShadow: isHere
+                        ? `0 0 0 4px ${current?.avatarColor ?? BRAND.yellow}, 0 0 0 7px ${INK}`
+                        : isTarget
+                        ? `inset 0 0 0 4px ${INK}, 0 0 0 3px ${BRAND.yellow}`
+                        : undefined,
+                      zIndex: isHere ? 4 : isTarget ? 3 : 1,
                     }}
                   >
                     {band && (
-                      <div
-                        className="flex shrink-0 items-center justify-end gap-[2px] border-b-3 border-ink pr-[3px]"
-                        style={{ height: bandH, background: band }}
-                      >
-                        {own && own.houses > 0 && own.houses < 5 &&
-                          Array.from({ length: own.houses }, (_, i) => (
-                            <span
-                              key={i}
-                              className="border-2 border-ink bg-white"
-                              style={{ width: Math.max(6, bandH * 0.5), height: Math.max(6, bandH * 0.5) }}
-                            />
-                          ))}
-                        {own?.houses === 5 && (
-                          <span
-                            className="border-2 border-ink bg-brand-red px-[3px] font-mono font-bold leading-none"
-                            style={{ fontSize: Math.max(7, bandH * 0.55) }}
-                          >
-                            H
-                          </span>
-                        )}
-                      </div>
+                      <div className="shrink-0 border-b-3 border-ink" style={{ height: bandH, background: band }} />
                     )}
                     {t.type === 'toll' && <div className="hazard shrink-0 border-b-3 border-ink" style={{ height: bandH }} />}
                     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-[2px] px-[2px]">
@@ -364,23 +352,20 @@ export function Board({
                       >
                         {t.name}
                       </span>
-                      {sub && (
-                        <span
-                          className="max-w-full truncate font-mono font-bold leading-none"
-                          style={{ fontSize: subFs, paddingRight: owner ? chip - 2 : 0 }}
-                        >
+                      {sub && !owner && (
+                        <span className="max-w-full truncate font-mono font-bold leading-none" style={{ fontSize: subFs }}>
                           {sub}
                         </span>
                       )}
                     </div>
                     {owner && (
-                      <span
-                        className="absolute bottom-[2px] right-[2px] grid place-items-center border-2 border-ink font-black leading-none text-ink"
-                        style={{ width: chip, height: chip, background: owner.avatarColor, fontSize: chip * 0.58 }}
+                      <div
+                        className="flex shrink-0 items-center justify-center truncate border-t-3 border-ink px-[2px] font-mono font-bold leading-none"
+                        style={{ height: ownerBarH, background: owner.avatarColor, color: inkOn(owner.avatarColor), fontSize: subFs }}
                         title={`地主 ${owner.name}`}
                       >
-                        {Array.from(owner.name.trim()).pop()?.match(/[0-9]/) ? Array.from(owner.name.trim()).pop() : Array.from(owner.name.trim())[0]}
-                      </span>
+                        {sub}
+                      </div>
                     )}
                     {step !== undefined && (
                       <span className="pointer-events-none absolute inset-0 bg-brand-pink/45">
@@ -425,6 +410,47 @@ export function Board({
                   );
                 })}
 
+              {/* Houses: one house-shaped badge per lot with the count; a red one for a hotel */}
+              {Object.entries(state.properties).map(([idxStr, own]) => {
+                if (!own || own.houses <= 0) return null;
+                const t = map.tiles[Number(idxStr)];
+                if (!t) return null;
+                const pos = px(t);
+                const hotel = own.houses >= 5;
+                return (
+                  <svg
+                    key={`h-${t.index}`}
+                    aria-label={hotel ? `${t.name} 酒店` : `${t.name} ${own.houses} 栋房子`}
+                    className="pointer-events-none absolute overflow-visible"
+                    width={houseBadge}
+                    height={houseBadge}
+                    viewBox="0 0 20 20"
+                    style={{ left: pos.left + g + card - houseBadge * 0.72, top: pos.top + g - houseBadge * 0.34, zIndex: 5 }}
+                  >
+                    <polygon points="12,3 20.5,10 20.5,20.5 3.5,20.5 3.5,10" fill={INK} />
+                    <polygon
+                      points="10,1.5 18.5,8.5 18.5,18.5 1.5,18.5 1.5,8.5"
+                      fill={hotel ? BRAND.red : '#FFFFFF'}
+                      stroke={INK}
+                      strokeWidth="2"
+                      strokeLinejoin="round"
+                    />
+                    <text
+                      x="10"
+                      y="13.6"
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      fontSize={hotel ? 9 : 11}
+                      fontWeight={900}
+                      fill={INK}
+                      style={{ fontFamily: '"PingFang SC","Microsoft YaHei",system-ui,sans-serif' }}
+                    >
+                      {hotel ? '店' : own.houses}
+                    </text>
+                  </svg>
+                );
+              })}
+
               {/* Destination stickers */}
               {pending?.options.map((o, i) => {
                 const t = map.tiles[o.to];
@@ -465,20 +491,28 @@ export function Board({
                 const t = map.tiles[Number(idxStr)];
                 if (!t) return null;
                 const pos = px(t);
-                const shown = list.slice(-2);
+                const shown = list.slice(-3);
                 const extra = list.length - shown.length;
+                // Centred a little below the tile's middle so the district band stays visible.
+                const stepX = tokenSize * 0.5;
+                const groupW = tokenSize + (shown.length - 1) * stepX;
+                const centreY = pos.top + g + card * 0.57;
                 return shown.map((p, k) => {
                   const isCur = p.id === current?.id;
-                  const ts = isCur ? tokenSize : Math.round(tokenSize * 0.82);
+                  const isMe = p.id === me?.id;
+                  const ts = isCur ? tokenSize : Math.round(tokenSize * 0.84);
                   return (
                     <motion.div
                       key={p.id}
                       ref={isCur ? followRef : undefined}
                       className="pointer-events-none absolute"
                       initial={false}
-                      animate={{ left: pos.left + g - ts * 0.3 + k * ts * 0.62, top: pos.top + g - ts * 0.3 }}
+                      animate={{
+                        left: pos.left + cell / 2 - groupW / 2 + k * stepX + (tokenSize - ts) / 2,
+                        top: centreY - ts / 2,
+                      }}
                       transition={{ type: 'spring', stiffness: 520, damping: 34, mass: 0.6 }}
-                      style={{ zIndex: isCur ? 7 : 6 }}
+                      style={{ zIndex: isCur || isMe ? 7 : 6 }}
                     >
                       <motion.div
                         key={hops[p.id] ?? 0}
@@ -487,12 +521,31 @@ export function Board({
                         transition={{ duration: 0.16, ease: 'easeOut' }}
                         className="relative"
                       >
-                        <PlayerToken player={p} size={ts} />
-                        {k === shown.length - 1 && extra > 0 && (
-                          <span className="absolute -right-2 -top-1 bg-ink px-1 font-mono text-[10px] font-bold text-white">
-                            +{extra}
-                          </span>
-                        )}
+                        <motion.div
+                          animate={isCur ? { y: [0, -4, 0] } : { y: 0 }}
+                          transition={isCur ? { duration: 1.1, repeat: Infinity, ease: 'easeInOut' } : { duration: 0.2 }}
+                          className="relative"
+                        >
+                          {isMe && (
+                            <span
+                              className="absolute left-1/2 flex -translate-x-1/2 flex-col items-center"
+                              style={{ bottom: ts + 1 }}
+                            >
+                              <span className="whitespace-nowrap bg-ink px-1.5 py-[2px] font-black leading-none text-brand-yellow" style={{ fontSize: youFs }}>
+                                你
+                              </span>
+                              <svg width="8" height="4" viewBox="0 0 10 5" aria-hidden="true">
+                                <polygon points="0,0 10,0 5,5" fill={INK} />
+                              </svg>
+                            </span>
+                          )}
+                          <PlayerToken player={p} size={ts} />
+                          {k === shown.length - 1 && extra > 0 && (
+                            <span className="absolute -right-2 -top-1 bg-ink px-1 font-mono text-[10px] font-bold text-white">
+                              +{extra}
+                            </span>
+                          )}
+                        </motion.div>
                       </motion.div>
                     </motion.div>
                   );

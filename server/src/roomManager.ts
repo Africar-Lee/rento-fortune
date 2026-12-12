@@ -134,14 +134,14 @@ export class RoomManager {
     preferredColor?: string,
     preferredIcon?: string
   ): { color: string; icon: string } {
+    // Shape and colour are both unique per room: land ownership is shown by the owner's colour.
     const usedIcons = new Set(room.state.players.map((p) => p.avatarIcon));
-    if (preferredColor && preferredIcon && !usedIcons.has(preferredIcon)) {
-      return { color: preferredColor, icon: preferredIcon };
-    }
-    const free = AVATAR_PRESETS.find((a) => !usedIcons.has(a.icon)) ?? AVATAR_PRESETS[0];
+    const usedColors = new Set(room.state.players.map((p) => p.avatarColor.toLowerCase()));
+    const freeIcon = AVATAR_PRESETS.find((a) => !usedIcons.has(a.icon)) ?? AVATAR_PRESETS[0];
+    const freeColor = AVATAR_PRESETS.find((a) => !usedColors.has(a.color.toLowerCase())) ?? freeIcon;
     return {
-      color: preferredColor ?? free.color,
-      icon: preferredIcon && !usedIcons.has(preferredIcon) ? preferredIcon : free.icon,
+      color: preferredColor && !usedColors.has(preferredColor.toLowerCase()) ? preferredColor : freeColor.color,
+      icon: preferredIcon && !usedIcons.has(preferredIcon) ? preferredIcon : freeIcon.icon,
     };
   }
 
