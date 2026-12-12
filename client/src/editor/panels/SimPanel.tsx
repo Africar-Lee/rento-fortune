@@ -5,6 +5,8 @@ import { districtTint, formatMoney } from '../../lib/theme';
 import { Btn } from '../../components/ui';
 import { Row, SectionTitle, Select, Toggle } from '../fields';
 import type { SimMessage, SimRequest } from '../sim.worker';
+import simWorkerUrl from '../sim.worker?worker&url';
+import { sameOriginAssetUrl } from '../../lib/assetUrl';
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 
@@ -50,7 +52,7 @@ export function SimPanel({
   const run = () => {
     stop();
     setError(null);
-    const worker = new Worker(new URL('../sim.worker.ts', import.meta.url), { type: 'module' });
+    const worker = new Worker(sameOriginAssetUrl(simWorkerUrl), { type: 'module' });
     workerRef.current = worker;
     const id = ++runId.current;
     const defKey = JSON.stringify(def);

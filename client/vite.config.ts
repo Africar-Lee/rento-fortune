@@ -8,6 +8,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SERVER = process.env.RENTO_SERVER ?? 'http://localhost:3000';
 
 export default defineConfig({
+  // Relative URLs inside the build (chunk imports, fonts in CSS), so the same files work whether
+  // the page loads them from the game server or from jsDelivr (see scripts/postbuild.mjs).
+  base: './',
   plugins: [react()],
   resolve: {
     // The client imports types from '@rento/shared' and runtime map helpers from
@@ -31,6 +34,9 @@ export default defineConfig({
         target: SERVER,
       },
     },
+  },
+  worker: {
+    format: 'es',
   },
   build: {
     outDir: 'dist',

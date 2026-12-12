@@ -66,6 +66,8 @@ async function bootstrap() {
       credentials: true,
     },
     transports: ['websocket', 'polling'],
+    // Game state updates are a few KB of JSON; compressed they are a fraction of that.
+    perMessageDeflate: { threshold: 1024 },
     pingInterval: 25000,
     pingTimeout: 20000,
   });
@@ -103,8 +105,17 @@ async function bootstrap() {
     await fastify.register(fastifyStatic, {
       root: clientDist,
       prefix: '/',
-      maxAge: '7d',
       index: ['index.html'],
+      // Send the .br / .gz copies made at build time (client/scripts/postbuild.mjs).
+      preCompressed: true,
+      cacheControl: false,
+      setHeaders: (res, filePath) => {
+        // Build files have content hashes in their names and never change. The page itself must
+        // always be fresh: it names the current build's files and where to load them from.
+        const immutable = /[\\/]assets[\\/]/.test(filePath);
+        res.setHeader('Cache-Control', immutable ? 'public, max-age=31536000, immutable' : 'no-cache');
+        if (/\.(js|css|svg|json|txt)(\.br|\.gz)?$/.test(filePath)) res.setHeader('Vary', 'Accept-Encoding');
+      },
     });
 
     fastify.setNotFoundHandler((req, reply) => {
