@@ -1,0 +1,19 @@
+services:
+  rento-fortune:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.prod
+    container_name: rento-fortune
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    environment:
+      - NODE_ENV=production
+      - PORT=3001
+      - HOST=0.0.0.0
+    mem_limit: 384m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
