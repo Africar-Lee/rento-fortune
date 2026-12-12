@@ -10,6 +10,8 @@ COPY package.json ./
 COPY shared ./shared
 COPY server ./server
 COPY client ./client
+# Map files are read at startup (server/src/maps.ts looks in /app/maps).
+COPY maps ./maps
 COPY node_modules ./node_modules
 
 EXPOSE 3001

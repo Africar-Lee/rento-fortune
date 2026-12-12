@@ -43,6 +43,8 @@ jobs:
           cp server/package.json prod-stage/server/
           cp -r server/dist prod-stage/server/
           cp -r client/dist prod-stage/client/
+          mkdir -p prod-stage/maps
+          cp maps/*.map.json maps/map.schema.json prod-stage/maps/
           cp -r deploy prod-stage/
           (cd prod-stage && npm install --omit=dev --ignore-scripts --no-audit --no-fund)
           tar -czf rento-deploy.tar.gz -C prod-stage .
@@ -72,7 +74,7 @@ jobs:
         run: |
           ssh -i ~/.ssh/deploy_key "${DEPLOY_USER}@${DEPLOY_HOST}" '
             set -e
-            rm -rf /opt/rento-fortune/node_modules /opt/rento-fortune/shared /opt/rento-fortune/server /opt/rento-fortune/client
+            rm -rf /opt/rento-fortune/node_modules /opt/rento-fortune/shared /opt/rento-fortune/server /opt/rento-fortune/client /opt/rento-fortune/maps
             mkdir -p /opt/rento-fortune
             tar -xzf /tmp/rento-deploy.tar.gz -C /opt/rento-fortune
             rm -f /tmp/rento-deploy.tar.gz
