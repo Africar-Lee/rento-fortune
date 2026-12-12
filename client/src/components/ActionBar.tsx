@@ -229,7 +229,7 @@ export function ActionBar({
     );
   } else if (isMyTurn && state.phase === 'TURN_END') {
     body = me.rolledDoublesThisTurn && !me.inJail ? (
-      <HeroButton label="再掷一次" sub="豹子" tone="yellow" onClick={() => send({ type: 'END_TURN' })} />
+      <HeroButton label="再掷一次" sub="豹子" tone="yellow" onClick={() => send({ type: 'ROLL_DICE' })} />
     ) : (
       <HeroButton label="结束回合" tone="lime" onClick={() => send({ type: 'END_TURN' })} />
     );

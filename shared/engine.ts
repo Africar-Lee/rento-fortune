@@ -1336,8 +1336,18 @@ export function applyIntent(
     }
 
     case 'ROLL_DICE': {
-      if (state.phase !== 'ROLLING') return fail('当前阶段不能掷骰子');
+      const canBonusRollFromTurnEnd =
+        state.phase === 'TURN_END' &&
+        actor.rolledDoublesThisTurn &&
+        !actor.inJail &&
+        !actor.bankrupt;
+      if (state.phase !== 'ROLLING' && !canBonusRollFromTurnEnd) {
+        return fail('当前阶段不能掷骰子');
+      }
       if (actor.id !== current.id) return fail('当前不是你的回合');
+      if (canBonusRollFromTurnEnd) {
+        actor.rolledDoublesThisTurn = false;
+      }
 
       const [d1, d2] = rollDice();
       const total = d1 + d2;
@@ -1873,7 +1883,7 @@ export function applyIntent(
       if (actor.rolledDoublesThisTurn && !actor.inJail && !actor.bankrupt) {
         actor.rolledDoublesThisTurn = false;
         state.phase = 'ROLLING';
-        addLog(state, 'ROLL', `${actor.name} 因掷出豹子获得额外行动机会！`, now);
+        addLog(state, 'INFO', `${actor.name} 因掷出豹子获得额外行动机会！`, now);
         refreshTurnTimer(state, now);
         return succeed();
       }

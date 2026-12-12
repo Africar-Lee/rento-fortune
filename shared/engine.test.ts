@@ -410,6 +410,38 @@ describe('dice and jail', () => {
     expect(state.phase).toBe('TURN_END');
   });
 
+  it('allows rolling directly from TURN_END after doubles and avoids fake ROLL logs on END_TURN', () => {
+    let state = setupStartedGame(2);
+    state = roll(state, 'p1', [2, 2]);
+    expect(player(state, 'p1').position).toBe(idx('st1'));
+    state = ok(act(state, 'p1', { type: 'BUY_PROPERTY' }));
+    expect(state.phase).toBe('TURN_END');
+    expect(player(state, 'p1').rolledDoublesThisTurn).toBe(true);
+
+    // Direct ROLL_DICE from TURN_END actually rolls new dice and moves.
+    const seqBefore = state.moveSeq;
+    state = roll(state, 'p1', [1, 2], 0);
+    expect(state.lastDice).toEqual([1, 2]);
+    expect(state.moveSeq).toBe(seqBefore + 1);
+    expect(player(state, 'p1').position).not.toBe(idx('st1'));
+    expect(player(state, 'p1').rolledDoublesThisTurn).toBe(false);
+    expect(player(state, 'p1').doublesCount).toBe(0);
+
+    // END_TURN bonus-roll path (used by AI) must not emit a fake type:'ROLL' log.
+    if (state.pendingAction === 'BUY_OR_AUCTION') {
+      state = ok(act(state, 'p1', { type: 'BUY_PROPERTY' }));
+    }
+    state = ok(act(state, 'p1', { type: 'END_TURN' }));
+    state = roll(state, 'p2', [1, 1]);
+    if (state.pendingAction === 'BUY_OR_AUCTION') {
+      state = ok(act(state, 'p2', { type: 'BUY_PROPERTY' }));
+    }
+    const rollLogsBefore = state.logs.filter((l) => l.type === 'ROLL').length;
+    state = ok(act(state, 'p2', { type: 'END_TURN' }));
+    expect(state.phase).toBe('ROLLING');
+    expect(state.logs.filter((l) => l.type === 'ROLL').length).toBe(rollLogsBefore);
+  });
+
   it('pays bail or uses a jail card', () => {
     let state = setupStartedGame(2);
     const p1 = player(state, 'p1');
