@@ -5,7 +5,7 @@
  * A few intents are simulated locally so the hop animation and stickers can be checked.
  */
 import { useCallback, useEffect, useState } from 'react';
-import type { ClientIntent, PublicRoomState } from '@rento/shared';
+import type { AccountInfo, ClientIntent, PublicRoomState, RoomListing } from '@rento/shared';
 import type { CompiledMap } from '@rento/shared/map';
 import { GameScreen } from '../components/GameScreen';
 import { Lobby } from '../components/Lobby';
@@ -44,6 +44,29 @@ const SCREENS: Record<string, () => { state: PublicRoomState; map: CompiledMap }
 };
 
 let logN = 1000;
+const FIXTURE_ACCOUNT: AccountInfo = {
+  id: 'fixture-account',
+  username: 'xiaolin',
+  displayName: '小林',
+  role: 'admin',
+  status: 'active',
+  createdAt: 0,
+  lastLoginAt: null,
+};
+
+const FIXTURE_ROOMS: RoomListing[] = [
+  { roomCode: 'K7Q2', name: '阿南 的房间', hostName: '阿南', mapName: '新手岛', humans: 2, ai: 1, maxPlayers: 6, phase: 'WAITING', round: 0, visibility: 'public', createdAt: 2 },
+  { roomCode: 'M3ZP', name: '周五夜场', hostName: '大刘', mapName: '灯笼城', humans: 4, ai: 0, maxPlayers: 6, phase: 'PLAYING', round: 12, visibility: 'public', createdAt: 1 },
+];
+
+/** Account props every Lobby fixture needs. */
+const LOBBY_ACCOUNT = {
+  account: FIXTURE_ACCOUNT,
+  roomList: FIXTURE_ROOMS,
+  onLogout: () => undefined,
+  onAccountChange: () => undefined,
+};
+
 const newLog = (type: PublicRoomState['logs'][number]['type'], message: string) => ({
   id: `fx-${(logN += 1)}`,
   type,
@@ -120,6 +143,7 @@ function JoinFixture() {
   const noop = async () => true;
   return (
     <Lobby
+      {...LOBBY_ACCOUNT}
       roomState={null}
       map={null}
       mapSummaries={MAP_SUMMARIES}
@@ -181,6 +205,7 @@ function FixtureGame({ name }: { name: string }) {
     const noop = async () => true;
     return (
       <Lobby
+        {...LOBBY_ACCOUNT}
         roomState={state}
         map={map}
         mapSummaries={MAP_SUMMARIES}

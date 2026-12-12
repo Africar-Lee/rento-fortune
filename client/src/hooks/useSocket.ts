@@ -5,7 +5,7 @@ import type {
   ClientIntent,
   MapSummary,
   PublicRoomState,
-  RoomSettings,
+  RoomListing,
   RoomSettingsPatch,
 } from '@rento/shared';
 import { compileMap, type CompiledMap, type MapDef } from '@rento/shared/map';
@@ -15,7 +15,8 @@ const STORAGE_KEY = 'rento_fortune_session_v1';
 interface SavedSession {
   roomCode: string;
   playerToken: string;
-  name: string;
+  /** The account that holds the seat; another account on this browser does not try to reconnect. */
+  accountId?: string;
 }
 
 function loadSession(): SavedSession | null {
@@ -42,8 +43,17 @@ function saveSession(session: SavedSession | null): void {
   }
 }
 
-export function useSocket() {
+/** The server rejects sockets without a valid login with this message (server/src/authRoutes.ts). */
+const AUTH_REQUIRED = 'AUTH_REQUIRED';
+
+/**
+ * The game connection for a logged-in account. `onAuthLost` runs when the server no longer
+ * accepts the login (expired, disabled, password reset): the app goes back to the login screen.
+ */
+export function useSocket(token: string, accountId: string, onAuthLost: (reason: string) => void) {
   const socketRef = useRef<Socket | null>(null);
+  const onAuthLostRef = useRef(onAuthLost);
+  onAuthLostRef.current = onAuthLost;
   const [connected, setConnected] = useState(false);
   const [roomState, setRoomState] = useState<PublicRoomState | null>(null);
   const [chats, setChats] = useState<ChatMessage[]>([]);
@@ -51,9 +61,13 @@ export function useSocket() {
   const [reconnecting, setReconnecting] = useState(false);
   const [mapSummaries, setMapSummaries] = useState<MapSummary[]>([]);
   const [mapDef, setMapDef] = useState<MapDef | null>(null);
+  const [roomList, setRoomList] = useState<RoomListing[]>([]);
+  /** Why the server closed the room we were in, until the player dismisses it. */
+  const [closedReason, setClosedReason] = useState<string | null>(null);
 
   useEffect(() => {
     const socket = io({
+      auth: { token },
       transports: ['websocket', 'polling'],
       reconnection: true,
       reconnectionAttempts: Infinity,
@@ -65,6 +79,10 @@ export function useSocket() {
     const tryReconnect = () => {
       const saved = loadSession();
       if (!saved) return;
+      if (saved.accountId && saved.accountId !== accountId) {
+        saveSession(null);
+        return;
+      }
       setReconnecting(true);
       socket.emit(
         'room:reconnect',
@@ -88,6 +106,31 @@ export function useSocket() {
 
     socket.on('disconnect', () => {
       setConnected(false);
+    });
+
+    socket.on('connect_error', (err: Error) => {
+      if (err?.message === AUTH_REQUIRED) {
+        socket.disconnect();
+        onAuthLostRef.current('登录已失效，请重新登录');
+      }
+    });
+
+    socket.on('auth:revoked', (payload: { reason?: string }) => {
+      socket.disconnect();
+      saveSession(null);
+      onAuthLostRef.current(payload?.reason ?? '登录已失效，请重新登录');
+    });
+
+    socket.on('rooms:list', (list: RoomListing[]) => {
+      setRoomList(Array.isArray(list) ? list : []);
+    });
+
+    socket.on('room:closed', (payload: { reason?: string }) => {
+      saveSession(null);
+      setRoomState(null);
+      setMapDef(null);
+      setChats([]);
+      setClosedReason(payload?.reason ?? '房间已关闭');
     });
 
     socket.on('room:state', (nextState: PublicRoomState) => {
@@ -122,16 +165,16 @@ export function useSocket() {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, []);
+  }, [token, accountId]);
 
   const clearError = useCallback(() => setError(null), []);
+  const clearClosedReason = useCallback(() => setClosedReason(null), []);
 
   const createRoom = useCallback(
     (payload: {
-      name: string;
       avatarColor: string;
       avatarIcon: string;
-      settings?: Partial<RoomSettings>;
+      settings?: RoomSettingsPatch;
       /** A map from the editor ("试玩"); the server validates it and uses it for this room only. */
       customMap?: MapDef;
     }) => {
@@ -146,12 +189,9 @@ export function useSocket() {
             error?: string;
           }) => {
             if (res?.ok && res.roomCode && res.playerToken) {
-              saveSession({
-                roomCode: res.roomCode,
-                playerToken: res.playerToken,
-                name: payload.name,
-              });
+              saveSession({ roomCode: res.roomCode, playerToken: res.playerToken, accountId });
               setError(null);
+              setClosedReason(null);
               resolve(true);
             } else {
               setError(res?.error ?? '创建房间失败');
@@ -161,16 +201,11 @@ export function useSocket() {
         );
       });
     },
-    []
+    [accountId]
   );
 
   const joinRoom = useCallback(
-    (payload: {
-      roomCode: string;
-      name: string;
-      avatarColor: string;
-      avatarIcon: string;
-    }) => {
+    (payload: { roomCode: string; avatarColor: string; avatarIcon: string }) => {
       return new Promise<boolean>((resolve) => {
         socketRef.current?.emit(
           'room:join',
@@ -182,12 +217,9 @@ export function useSocket() {
             error?: string;
           }) => {
             if (res?.ok && res.roomCode && res.playerToken) {
-              saveSession({
-                roomCode: res.roomCode,
-                playerToken: res.playerToken,
-                name: payload.name,
-              });
+              saveSession({ roomCode: res.roomCode, playerToken: res.playerToken, accountId });
               setError(null);
+              setClosedReason(null);
               resolve(true);
             } else {
               setError(res?.error ?? '加入房间失败');
@@ -197,7 +229,7 @@ export function useSocket() {
         );
       });
     },
-    []
+    [accountId]
   );
 
   const leaveRoom = useCallback(() => {
@@ -278,6 +310,9 @@ export function useSocket() {
     mapDef,
     compiled,
     mapSummaries,
+    roomList,
+    closedReason,
+    clearClosedReason,
     chats,
     error,
     clearError,

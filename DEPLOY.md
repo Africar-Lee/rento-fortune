@@ -1,6 +1,6 @@
 # Rento Fortune 部署与运维指南（2核2G 轻量云服务器）
 
-本项目采用**单进程内存态 + 单端口聚合**架构：Node.js (Fastify + Socket.IO) 在单个端口（默认 `3000`）同时提供 WebSocket 联机服务与 `client/dist` 静态资源托管，常驻内存约 70~150MB，无需安装 Redis 或数据库，房间空闲 30 分钟后自动 GC 回收。
+本项目采用**单进程内存态 + 单端口聚合**架构：Node.js (Fastify + Socket.IO) 在单个端口（默认 `3000`）同时提供 WebSocket 联机服务与 `client/dist` 静态资源托管，常驻内存约 70~150MB，无需安装 Redis 或数据库。房间在内存里，没有真人后自动关闭；账号存在一个 JSON 文件里（见下文「账号与数据」）。
 
 ---
 
@@ -56,6 +56,37 @@ pm2 startup
 - `GET /api/maps`、`GET /api/maps/:id`：地图列表和单张地图 JSON，供地图编辑器读取（下面 Nginx 示例的 `location /` 已覆盖）。
 - 玩家可以在开房时上传自定义地图（编辑器的「试玩」），服务器会校验并限制大小（300,000 字符、400 格），只在该房间内使用，不写盘。
 - `/healthz` 返回的 `maps` 字段是已加载的地图数量。
+
+---
+
+## 账号与数据
+
+游戏要登录才能玩（地图编辑器不用登录，「试玩」要登录）。注册后账号是「待审核」，管理员在 `/admin` 通过后才能登录。
+
+- **第一个管理员（生产环境）**：用环境变量 `RENTO_ADMIN_USERNAME` 和 `RENTO_ADMIN_PASSWORD` 指定。服务启动时，账号不存在就创建一个管理员；已存在的管理员账号会被确保为正常状态，但不改它的密码。如果这个用户名已经被别人注册（不是管理员），只有密码一致才会提升，否则忽略并在日志里提示，这时换一个管理员用户名即可。
+  - 推送 main 自动部署时：在 GitHub 仓库 Settings → Secrets and variables → Actions 里添加同名的两个 secret。CI 会把它们写进服务器上的 `deploy/.env`（不进仓库，也不进镜像）。密码里不要带单引号。
+  - 手动用 compose 部署时：把这两行加到 compose 文件的 `environment` 里。
+  - 生产环境（`NODE_ENV=production`）**不会**把第一个注册的人设为管理员：服务器在公网上，别人可能抢先注册。没配管理员时，启动日志会提醒。确实需要「先注册者当管理员」时，可以临时设 `RENTO_FIRST_USER_ADMIN=1`。
+- **本地开发**：服务器上第一个注册的账号自动成为管理员，并直接登录。
+- **管理页** `/admin`：审核注册、停用/启用、重置密码（管理员自己输入一个临时密码）、设为/取消管理员、删除账号，以及查看和关闭所有房间（含私密房间）。不能对自己操作，也不能去掉最后一个管理员。
+- **数据位置**：账号和登录会话存在 `DATA_DIR/accounts.json`（原子写入）。`DATA_DIR` 默认是启动目录下的 `data/`（已加入 `.gitignore`）；Docker 里是 `/app/data`，挂在命名卷 `rento-data` 上。生产环境用 `deploy/docker-compose.prod.yml` 时卷名是 `deploy_rento-data`（`docker volume ls | grep rento-data` 可查）。CI 用 `rsync --delete` 同步 `/opt/rento-fortune`，数据不在那个目录里，重新部署不会丢账号。
+- **备份与恢复**：
+  ```bash
+  docker cp rento-fortune:/app/data/accounts.json ./accounts-$(date +%F).json   # 备份
+  docker cp ./accounts-2026-01-01.json rento-fortune:/app/data/accounts.json && docker restart rento-fortune   # 恢复
+  ```
+  PM2 部署直接复制 `data/accounts.json`。文件里只有密码的 scrypt 哈希和会话 token 的 sha256，没有明文，但仍应当作敏感文件保管。
+- **HTTPS**：没配 HTTPS 时，密码和登录凭证在网络上是明文，同一 Wi‑Fi 或线路上的人能截获。对外开放前，建议按下面的 Nginx 配置加上 HTTPS。
+- 登录有效期 30 天；改密码、管理员重置密码或停用账号会让该账号其他设备上的登录失效。同一 IP 或用户名 10 分钟内输错 8 次会被暂时拦住。
+
+## 房间
+
+- 房主开房时选「公开」或「私密」，等人时也能切换。公开房间出现在所有人登录后的大厅列表里（约每秒推送一次更新）；私密房间只能凭房间码或邀请链接进。
+- 座位绑定账号：同一账号换设备或刷新后再进同一房间，会接管原来的座位。
+- 房间只在有真人时存在：等人时最后一个真人离开、或对局中所有真人都点了离开，房间立刻关闭；电脑不会单独留下。
+- 对局中所有真人连续 10 回合没有任何操作（出牌、点按钮、聊天都算操作，托管代打不算）时关闭房间，第 8 回合会在日志里提醒。
+- 等人中或已结束的房间：5 分钟没有真人在线，或 30 分钟没有任何动静，自动关闭。
+- 房间被关闭时，还在房间里的玩家会看到原因并回到大厅。
 
 ---
 

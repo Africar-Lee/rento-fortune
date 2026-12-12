@@ -11,9 +11,19 @@ services:
       - NODE_ENV=production
       - PORT=3001
       - HOST=0.0.0.0
+      - DATA_DIR=/app/data
+      # From deploy/.env, which CI writes from the repo secrets of the same names.
+      - RENTO_ADMIN_USERNAME=${RENTO_ADMIN_USERNAME:-}
+      - RENTO_ADMIN_PASSWORD=${RENTO_ADMIN_PASSWORD:-}
+    # Accounts live here, outside the deploy folder that CI rsyncs with --delete.
+    volumes:
+      - rento-data:/app/data
     mem_limit: 384m
     logging:
       driver: "json-file"
       options:
         max-size: "10m"
         max-file: "3"
+
+volumes:
+  rento-data:

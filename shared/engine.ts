@@ -37,6 +37,7 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   turnLimit: DEFAULT_TURN_LIMIT,
   goalNetWorth: 0,
   houseRules: { ...DEFAULT_HOUSE_RULES },
+  visibility: 'public',
 };
 
 /**

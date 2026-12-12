@@ -35,6 +35,9 @@ jobs:
         run: npm run build
 
       - name: Stage deployment directory
+        env:
+          RENTO_ADMIN_USERNAME: ${{ secrets.RENTO_ADMIN_USERNAME }}
+          RENTO_ADMIN_PASSWORD: ${{ secrets.RENTO_ADMIN_PASSWORD }}
         run: |
           rm -rf prod-stage
           mkdir -p prod-stage/shared prod-stage/server prod-stage/client prod-stage/maps
@@ -46,6 +49,10 @@ jobs:
           cp -r client/dist prod-stage/client/
           cp maps/*.map.json maps/map.schema.json prod-stage/maps/
           cp -r deploy prod-stage/
+          # Admin account for the server (repo Settings → Secrets → Actions). Single-quoted so
+          # Compose takes the values literally; the password must not contain a single quote.
+          printf "RENTO_ADMIN_USERNAME='%s'\nRENTO_ADMIN_PASSWORD='%s'\n" "$RENTO_ADMIN_USERNAME" "$RENTO_ADMIN_PASSWORD" > prod-stage/deploy/.env
+          chmod 600 prod-stage/deploy/.env
 
       - name: Setup SSH key
         env:
@@ -78,7 +85,7 @@ jobs:
             "${DEPLOY_USER}@${DEPLOY_HOST}" '
             set -e
             cd /opt/rento-fortune
-            docker compose -f deploy/docker-compose.prod.yml up -d --build --force-recreate
+            docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml up -d --build --force-recreate
             docker image prune -f >/dev/null 2>&1 || true
             for i in $(seq 1 15); do
               if curl -fsS http://127.0.0.1:3001/healthz; then

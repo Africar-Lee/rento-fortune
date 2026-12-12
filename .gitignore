@@ -11,3 +11,6 @@ Thumbs.db
 # map:render previews
 maps/*.preview.png
 maps/*.preview.svg
+
+# accounts (server DATA_DIR default)
+data/

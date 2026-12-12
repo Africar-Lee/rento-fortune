@@ -1,13 +1,20 @@
 import { lazy, Suspense, useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
+import type { AccountInfo } from '@rento/shared';
 import { useSocket } from './hooks/useSocket';
+import { useAuth } from './hooks/useAuth';
 import { Lobby } from './components/Lobby';
 import { GameScreen } from './components/GameScreen';
+import { AuthScreen } from './components/AuthScreen';
+import { Btn, Modal } from './components/ui';
 
 // The map editor is its own chunk: players who never open /editor never download it.
 const EditorApp = lazy(() => import('./editor/EditorApp'));
 const isEditor = window.location.pathname.startsWith('/editor');
+// So is the admin page, which only a few people ever open.
+const AdminApp = lazy(() => import('./admin/AdminApp'));
+const isAdmin = window.location.pathname.startsWith('/admin');
 
 // Dev-only screens rendered from fixtures (?fixture=board). Tree-shaken out of production builds.
 const Fixture = import.meta.env.DEV ? lazy(() => import('./dev/Fixture')) : null;
@@ -41,13 +48,34 @@ export function Toast({ message, onClose }: { message: string | null; onClose: (
   );
 }
 
-function LiveApp() {
+function CenterNote({ children }: { children: string }) {
+  return (
+    <div className="grid min-h-screen place-items-center">
+      <div className="border-3 border-ink bg-white px-5 py-3 text-lg font-black shadow-hard-md">{children}</div>
+    </div>
+  );
+}
+
+function LiveApp({
+  token,
+  account,
+  onLogout,
+  onAccountChange,
+}: {
+  token: string;
+  account: AccountInfo;
+  onLogout: (notice?: string) => void;
+  onAccountChange: (account: AccountInfo) => void;
+}) {
   const {
     connected,
     reconnecting,
     roomState,
     compiled,
     mapSummaries,
+    roomList,
+    closedReason,
+    clearClosedReason,
     chats,
     error,
     clearError,
@@ -59,7 +87,7 @@ function LiveApp() {
     updateSettings,
     sendIntent,
     sendChat,
-  } = useSocket();
+  } = useSocket(token, account.id, onLogout);
 
   useEffect(() => {
     if (!error) return;
@@ -78,12 +106,31 @@ function LiveApp() {
         </div>
       )}
 
+      {closedReason && (
+        <Modal
+          title="房间已关闭"
+          onClose={clearClosedReason}
+          width="max-w-md"
+          footer={
+            <Btn tone="yellow" onClick={clearClosedReason}>
+              回到大厅
+            </Btn>
+          }
+        >
+          <p className="text-lg font-black">{closedReason}</p>
+        </Modal>
+      )}
+
       {!inGame ? (
         <Lobby
+          account={account}
           roomState={roomState}
           map={compiled}
           mapSummaries={mapSummaries}
+          roomList={roomList}
           connected={connected}
+          onLogout={() => onLogout()}
+          onAccountChange={onAccountChange}
           onCreateRoom={createRoom}
           onJoinRoom={joinRoom}
           onAddAI={addAI}
@@ -103,12 +150,25 @@ function LiveApp() {
           onLeave={leaveRoom}
         />
       ) : (
-        <div className="grid min-h-screen place-items-center">
-          <div className="border-3 border-ink bg-white px-5 py-3 text-lg font-black shadow-hard-md">正在加载地图</div>
-        </div>
+        <CenterNote>正在加载地图</CenterNote>
       )}
     </div>
   );
+}
+
+/** Everyone plays logged in: the login screen until there is a session. */
+function AuthedApp({ admin = false }: { admin?: boolean }) {
+  const { state, login, register, logout, setAccount } = useAuth();
+  if (state.status === 'loading') return <CenterNote>正在登录</CenterNote>;
+  if (state.status === 'anonymous') return <AuthScreen key={state.notice ?? ''} notice={state.notice} onLogin={login} onRegister={register} />;
+  if (admin) {
+    return (
+      <Suspense fallback={<CenterNote>正在打开管理页</CenterNote>}>
+        <AdminApp account={state.account} onLogout={() => logout()} />
+      </Suspense>
+    );
+  }
+  return <LiveApp token={state.token} account={state.account} onLogout={logout} onAccountChange={setAccount} />;
 }
 
 export function App() {
@@ -132,7 +192,7 @@ export function App() {
       </Suspense>
     );
   }
-  return <LiveApp />;
+  return <AuthedApp admin={isAdmin} />;
 }
 
 export default App;

@@ -160,6 +160,41 @@ export interface RoomSettings {
    * room:update_settings { houseRules: Partial<MapHouseRules> }; switching maps resets them.
    */
   houseRules: Required<MapHouseRules>;
+  /** public rooms show up in everyone's room list; private ones are reachable only by code or link. Default public. */
+  visibility?: RoomVisibility;
+  /** Shown in the room list; defaults to "<host> 的房间". */
+  roomName?: string;
+}
+
+export type RoomVisibility = 'public' | 'private';
+
+/** One row of the lobby's room list (rooms:list) and of the admin room list. */
+export interface RoomListing {
+  roomCode: string;
+  name: string;
+  hostName: string;
+  mapName: string;
+  humans: number;
+  ai: number;
+  maxPlayers: number;
+  phase: 'WAITING' | 'PLAYING' | 'GAME_OVER';
+  round: number;
+  visibility: RoomVisibility;
+  createdAt: number;
+}
+
+export type AccountRole = 'admin' | 'user';
+export type AccountStatus = 'pending' | 'active' | 'disabled';
+
+/** An account as the API returns it (never the password hash). */
+export interface AccountInfo {
+  id: string;
+  username: string;
+  displayName: string;
+  role: AccountRole;
+  status: AccountStatus;
+  createdAt: number;
+  lastLoginAt: number | null;
 }
 
 /** What room:update_settings and room:create accept: any settings, with house rules as a patch. */

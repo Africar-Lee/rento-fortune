@@ -23,7 +23,7 @@
   - `rentInJail` 坐牢照样收租（默认开）；`doubleStartOnLanding` 正好停在起点领双倍（默认关）；`auctionOnDecline` 不买就拍卖（默认开，关掉后这块地继续无主）
   - 非整区的地上的房子可以一栋一栋卖（半价），不受均匀规则限制
 - **极简轻量架构**：
-  - 后端：Node.js + TypeScript + Fastify + Socket.IO（纯内存房间态，空闲 30 分钟自动回收，无需 Redis/数据库）
+  - 后端：Node.js + TypeScript + Fastify + Socket.IO（房间在内存里，没有真人就关闭；账号存在 `data/accounts.json`，无需 Redis/数据库）
   - 前端：React + Vite + Tailwind CSS + Framer Motion
   - 单端口聚合部署，参见 [DEPLOY.md](./DEPLOY.md)
 
@@ -35,6 +35,12 @@ npm test      # 规则引擎、地图格式、AI 与模拟器测试
 npm run build # 构建 shared / server / client
 npm start     # 启动服务并访问 http://localhost:3000
 ```
+
+## 账号
+
+要登录才能玩：注册后等管理员在 `/admin` 审核通过。生产环境的管理员用环境变量 `RENTO_ADMIN_USERNAME`、`RENTO_ADMIN_PASSWORD` 指定（自动部署时填在仓库的 Actions secrets 里）；本地开发时第一个注册的人自动成为管理员。账号存在 `DATA_DIR/accounts.json`（默认 `data/`，Docker 里是卷 `rento-data` 挂在 `/app/data`），备份方法见 [DEPLOY.md](./DEPLOY.md#账号与数据)。
+
+大厅列出所有公开房间；私密房间只能凭房间码进。房间没有真人就关闭，对局中所有真人连续 10 回合没操作也会关闭。
 
 ## 地图
 

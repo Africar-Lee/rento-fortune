@@ -15,14 +15,25 @@ import type {
   ChatMessage,
   ClientIntent,
   Player,
+  RoomListing,
   RoomSettingsPatch,
   RoomState,
 } from '@rento/shared';
 import { loadCustomMap } from './maps.js';
 import type { LoadedMap, MapRegistry } from './maps.js';
+import type { SocketAccount } from './authRoutes.js';
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const IDLE_TTL_MS = 30 * 60 * 1000; // 30 minutes
+/** Waiting or finished rooms with no activity at all for this long are closed. */
+const IDLE_TTL_MS = 30 * 60 * 1000;
+/** Waiting or finished rooms with no connected human for this long are closed. */
+const NO_HUMAN_TTL_MS = 5 * 60 * 1000;
+/** A game closes after this many consecutive rounds in which no human did anything. */
+export const IDLE_ROUND_LIMIT = 10;
+const IDLE_ROUND_WARNING = 8;
+const SWEEP_INTERVAL_MS = 30_000;
+const ROOM_LIST_THROTTLE_MS = 1000;
+const ROOM_NAME_MAX = 20;
 const MAX_PLAYERS = 6;
 /** Highest allowed round limit; 0 means no limit. */
 const MAX_TURN_LIMIT = 200;
@@ -35,6 +46,16 @@ interface ManagedRoom {
   chats: ChatMessage[];
   /** playerId -> active socketId */
   sockets: Map<string, string>;
+  /** playerId -> account id: a seat belongs to an account, which can take it back from any device. */
+  accounts: Map<string, string>;
+  /** Human seats whose player pressed "leave" during a game; when every human seat has, the room closes. */
+  leftHumans: Set<string>;
+  /** Consecutive finished rounds with no human intent or chat. */
+  idleRounds: number;
+  humanActedThisRound: boolean;
+  lastRound: number;
+  /** When the room last had no connected human (waiting / finished rooms). */
+  noHumanSince?: number;
   turnTimer?: NodeJS.Timeout;
   moveTimer?: NodeJS.Timeout;
   aiTimer?: NodeJS.Timeout;
@@ -53,6 +74,10 @@ function clampGoal(value: number, startingCash: number): number {
   return v === 0 ? 0 : Math.max(v, startingCash + 1);
 }
 
+function cleanRoomName(raw: unknown): string {
+  return Array.from(String(raw ?? '').trim()).slice(0, ROOM_NAME_MAX).join('');
+}
+
 function genToken(): string {
   return crypto.randomBytes(16).toString('hex');
 }
@@ -61,20 +86,28 @@ function genId(prefix: string): string {
   return `${prefix}_${crypto.randomBytes(5).toString('hex')}`;
 }
 
+function accountOf(socket: Socket): SocketAccount | null {
+  const account = (socket.data as { account?: SocketAccount } | undefined)?.account;
+  return account && typeof account.id === 'string' ? account : null;
+}
+
 export class RoomManager {
   private rooms = new Map<string, ManagedRoom>();
   private socketIndex = new Map<string, { roomCode: string; playerId: string }>();
   private gcInterval: NodeJS.Timeout;
+  private roomListTimer?: NodeJS.Timeout;
+  private roomListSentAt = 0;
 
   constructor(
     private io: Server,
     private maps: MapRegistry
   ) {
-    this.gcInterval = setInterval(() => this.sweepIdleRooms(), 60_000);
+    this.gcInterval = setInterval(() => this.sweepIdleRooms(), SWEEP_INTERVAL_MS);
   }
 
   destroy(): void {
     clearInterval(this.gcInterval);
+    if (this.roomListTimer) clearTimeout(this.roomListTimer);
     for (const room of this.rooms.values()) {
       this.clearRoomTimers(room);
     }
@@ -108,23 +141,167 @@ export class RoomManager {
     room.auctionTimer = undefined;
   }
 
-  private sweepIdleRooms(): void {
-    const now = Date.now();
-    for (const [code, room] of this.rooms.entries()) {
-      if (now - room.state.lastActivityAt > IDLE_TTL_MS) {
-        this.clearRoomTimers(room);
-        for (const sid of room.sockets.values()) {
-          this.socketIndex.delete(sid);
-        }
-        this.rooms.delete(code);
+  private hasConnectedHuman(room: ManagedRoom): boolean {
+    return room.state.players.some((p) => !p.isAI && room.sockets.has(p.id));
+  }
+
+  /**
+   * Waiting and finished rooms close after 5 minutes without a connected human or 30 minutes
+   * without activity. Games close through the idle-round rule (see trackRounds), with the same
+   * 30-minute backstop when nobody is connected.
+   */
+  sweepIdleRooms(now = Date.now()): void {
+    for (const [code, room] of [...this.rooms.entries()]) {
+      const connected = this.hasConnectedHuman(room);
+      if (connected) room.noHumanSince = undefined;
+      else room.noHumanSince ??= now;
+      const idleFor = now - room.state.lastActivityAt;
+      const inGame = room.state.phase !== 'WAITING' && room.state.phase !== 'GAME_OVER';
+      if (!inGame && room.noHumanSince !== undefined && now - room.noHumanSince >= NO_HUMAN_TTL_MS) {
+        this.closeRoom(code, '房间里 5 分钟没有真人玩家，已关闭');
+      } else if (!inGame && idleFor > IDLE_TTL_MS) {
+        this.closeRoom(code, '房间 30 分钟没有动静，已关闭');
+      } else if (inGame && !connected && idleFor > IDLE_TTL_MS) {
+        this.closeRoom(code, '真人玩家都离开了，房间已关闭');
       }
     }
+  }
+
+  /**
+   * Removes a room: every human still in it gets `room:closed` with the reason and is sent back
+   * to the lobby. Returns false when the room does not exist.
+   */
+  closeRoom(code: string, reason: string): boolean {
+    const room = this.rooms.get(code);
+    if (!room) return false;
+    this.clearRoomTimers(room);
+    for (const sid of room.sockets.values()) {
+      this.socketIndex.delete(sid);
+      this.io.to(sid).emit('room:closed', { reason });
+      this.io.sockets.sockets.get(sid)?.leave(code);
+    }
+    room.sockets.clear();
+    this.rooms.delete(code);
+    this.scheduleRoomList();
+    return true;
+  }
+
+  /** Lobby rows: public rooms for everyone, all rooms for admins. Waiting rooms first, newest first. */
+  listRooms(opts: { includePrivate?: boolean } = {}): RoomListing[] {
+    const rows: RoomListing[] = [];
+    for (const room of this.rooms.values()) {
+      const s = room.state;
+      const visibility = s.settings.visibility ?? 'public';
+      if (visibility === 'private' && !opts.includePrivate) continue;
+      const host = s.players.find((p) => p.isHost) ?? s.players.find((p) => !p.isAI);
+      rows.push({
+        roomCode: s.roomCode,
+        name: s.settings.roomName || `${host?.name ?? '无名'} 的房间`,
+        hostName: host?.name ?? '',
+        mapName: room.map.compiled.name,
+        humans: s.players.filter((p) => !p.isAI).length,
+        ai: s.players.filter((p) => p.isAI).length,
+        maxPlayers: MAX_PLAYERS,
+        phase: s.phase === 'WAITING' ? 'WAITING' : s.phase === 'GAME_OVER' ? 'GAME_OVER' : 'PLAYING',
+        round: s.round,
+        visibility,
+        createdAt: s.createdAt,
+      });
+    }
+    const order = { WAITING: 0, PLAYING: 1, GAME_OVER: 2 } as const;
+    return rows.sort((a, b) => order[a.phase] - order[b.phase] || b.createdAt - a.createdAt);
+  }
+
+  /** Pushes the public room list to every socket, at most about once a second. */
+  private scheduleRoomList(): void {
+    if (this.roomListTimer) return;
+    const wait = Math.max(0, this.roomListSentAt + ROOM_LIST_THROTTLE_MS - Date.now());
+    this.roomListTimer = setTimeout(() => {
+      this.roomListTimer = undefined;
+      this.roomListSentAt = Date.now();
+      this.io.emit('rooms:list', this.listRooms());
+    }, wait);
   }
 
   private broadcastState(room: ManagedRoom): void {
     for (const [playerId, socketId] of room.sockets.entries()) {
       this.io.to(socketId).emit('room:state', sanitizeRoomState(room.state, playerId));
     }
+    this.scheduleRoomList();
+  }
+
+  /** Marks that a human did something this round (an intent or a chat line). */
+  private markHumanActivity(room: ManagedRoom): void {
+    room.humanActedThisRound = true;
+    room.idleRounds = 0;
+    room.state.lastActivityAt = Date.now();
+  }
+
+  /**
+   * Called after every state change in a game: counts finished rounds without human activity,
+   * warns at 8 and closes the room at 10. Returns true when the room was closed.
+   */
+  private trackRounds(room: ManagedRoom): boolean {
+    const round = room.state.round;
+    if (round < room.lastRound || room.state.phase === 'WAITING') {
+      room.lastRound = round;
+      room.idleRounds = 0;
+      room.humanActedThisRound = false;
+      return false;
+    }
+    while (room.lastRound < round) {
+      room.lastRound += 1;
+      room.idleRounds = room.humanActedThisRound ? 0 : room.idleRounds + 1;
+      room.humanActedThisRound = false;
+    }
+    if (room.state.phase === 'GAME_OVER') return false;
+    if (room.idleRounds >= IDLE_ROUND_LIMIT) {
+      this.closeRoom(room.state.roomCode, `所有真人玩家连续 ${IDLE_ROUND_LIMIT} 回合没有操作，房间已关闭`);
+      return true;
+    }
+    if (room.idleRounds === IDLE_ROUND_WARNING && !room.state.logs.some((l) => l.id === `idle-warn-${round}`)) {
+      room.state.logs.push({
+        id: `idle-warn-${round}`,
+        timestamp: Date.now(),
+        type: 'INFO',
+        message: `再有 ${IDLE_ROUND_LIMIT - IDLE_ROUND_WARNING} 回合没人操作，房间将关闭`,
+      });
+    }
+    return false;
+  }
+
+  /** The seat an account holds in a room, if any. */
+  private seatOf(room: ManagedRoom, accountId: string): Player | undefined {
+    for (const [playerId, owner] of room.accounts) {
+      if (owner === accountId) return room.state.players.find((p) => p.id === playerId);
+    }
+    return undefined;
+  }
+
+  /**
+   * Puts a socket into a seat. Another socket of the same account that held it (a second tab or
+   * device) is told and dropped.
+   */
+  private attachSeat(socket: Socket, room: ManagedRoom, player: Player): void {
+    const code = room.state.roomCode;
+    const prevSocketId = room.sockets.get(player.id);
+    if (prevSocketId && prevSocketId !== socket.id) {
+      this.socketIndex.delete(prevSocketId);
+      this.io.to(prevSocketId).emit('room:kicked', { reason: '你的账号在别处进入了这个房间' });
+      this.io.sockets.sockets.get(prevSocketId)?.leave(code);
+    }
+    this.detachSocket(socket);
+    player.connected = true;
+    player.autoPilot = false;
+    room.leftHumans.delete(player.id);
+    room.noHumanSince = undefined;
+    room.state.lastActivityAt = Date.now();
+    room.sockets.set(player.id, socket.id);
+    this.socketIndex.set(socket.id, { roomCode: code, playerId: player.id });
+    socket.join(code);
+    this.emitMap(room, socket.id);
+    this.broadcastState(room);
+    socket.emit('chat:history', room.chats);
   }
 
   /** Sends the room's map definition (clients compile it themselves). */
@@ -152,7 +329,8 @@ export class RoomManager {
   createRoom(
     socket: Socket,
     payload: {
-      name: string;
+      /** Ignored: players are named after their account. Kept for older clients. */
+      name?: string;
       avatarColor?: string;
       avatarIcon?: string;
       settings?: RoomSettingsPatch;
@@ -160,8 +338,9 @@ export class RoomManager {
       customMap?: unknown;
     }
   ): { ok: true; roomCode: string; playerId: string; playerToken: string } | { ok: false; error: string } {
-    const name = String(payload.name ?? '').trim().slice(0, 16);
-    if (!name) return { ok: false, error: '请输入昵称' };
+    const account = accountOf(socket);
+    if (!account) return { ok: false, error: '请先登录' };
+    const name = account.displayName;
 
     let customMap: LoadedMap | undefined;
     if (payload.customMap !== undefined && payload.customMap !== null) {
@@ -177,6 +356,8 @@ export class RoomManager {
     const map = customMap ?? this.maps.get(payload.settings?.mapId) ?? this.maps.getDefault();
     const settings = { ...payload.settings };
     delete settings.mapId;
+    settings.visibility = settings.visibility === 'private' ? 'private' : 'public';
+    settings.roomName = cleanRoomName(settings.roomName) || `${name} 的房间`;
     if (typeof settings.turnLimit === 'number') settings.turnLimit = clampTurnLimit(settings.turnLimit);
     if (typeof settings.goalNetWorth === 'number') {
       settings.goalNetWorth = clampGoal(settings.goalNetWorth, settings.startingCash ?? map.compiled.rules.startCash);
@@ -204,6 +385,11 @@ export class RoomManager {
       customMap,
       chats: [],
       sockets: new Map([[playerId, socket.id]]),
+      accounts: new Map([[playerId, account.id]]),
+      leftHumans: new Set(),
+      idleRounds: 0,
+      humanActedThisRound: false,
+      lastRound: state.round,
     };
     this.rooms.set(roomCode, room);
     this.detachSocket(socket);
@@ -220,19 +406,29 @@ export class RoomManager {
     socket: Socket,
     payload: {
       roomCode: string;
-      name: string;
+      /** Ignored: players are named after their account. */
+      name?: string;
       avatarColor?: string;
       avatarIcon?: string;
     }
   ): { ok: true; roomCode: string; playerId: string; playerToken: string } | { ok: false; error: string } {
-    const code = payload.roomCode.trim().toUpperCase();
+    const account = accountOf(socket);
+    if (!account) return { ok: false, error: '请先登录' };
+    const code = String(payload?.roomCode ?? '').trim().toUpperCase();
     const room = this.rooms.get(code);
     if (!room) return { ok: false, error: '房间不存在或已过期销毁' };
+
+    // The account already has a seat here (another tab, another device, or back after leaving).
+    const seat = this.seatOf(room, account.id);
+    if (seat) {
+      this.attachSeat(socket, room, seat);
+      return { ok: true, roomCode: code, playerId: seat.id, playerToken: seat.token };
+    }
+
     if (room.state.phase !== 'WAITING') return { ok: false, error: '对局已开始，无法中途加入' };
     if (room.state.players.length >= MAX_PLAYERS) return { ok: false, error: '房间人数已满（最多 6 人）' };
 
-    const name = payload.name.trim().slice(0, 16);
-    if (!name) return { ok: false, error: '请输入昵称' };
+    const name = account.displayName;
 
     const playerId = genId('p');
     const playerToken = genToken();
@@ -254,6 +450,7 @@ export class RoomManager {
     );
 
     room.state.players.push(newPlayer);
+    room.accounts.set(playerId, account.id);
     room.state.lastActivityAt = Date.now();
     room.state.logs.push({
       id: genId('log'),
@@ -277,30 +474,17 @@ export class RoomManager {
     socket: Socket,
     payload: { roomCode: string; playerToken: string }
   ): { ok: true; roomCode: string; playerId: string } | { ok: false; error: string } {
-    const code = payload.roomCode.trim().toUpperCase();
+    const account = accountOf(socket);
+    if (!account) return { ok: false, error: '请先登录' };
+    const code = String(payload?.roomCode ?? '').trim().toUpperCase();
     const room = this.rooms.get(code);
     if (!room) return { ok: false, error: '房间不存在或已超时清理' };
 
     const player = room.state.players.find((p) => p.token === payload.playerToken && !p.isAI);
     if (!player) return { ok: false, error: '重连凭证无效或已被移出房间' };
+    if (room.accounts.get(player.id) !== account.id) return { ok: false, error: '这个座位不属于当前账号' };
 
-    // Replace old socket mapping if still present
-    const prevSocketId = room.sockets.get(player.id);
-    if (prevSocketId && prevSocketId !== socket.id) {
-      this.socketIndex.delete(prevSocketId);
-    }
-
-    this.detachSocket(socket);
-    player.connected = true;
-    player.autoPilot = false;
-    room.state.lastActivityAt = Date.now();
-    room.sockets.set(player.id, socket.id);
-    this.socketIndex.set(socket.id, { roomCode: code, playerId: player.id });
-    socket.join(code);
-
-    this.emitMap(room, socket.id);
-    this.broadcastState(room);
-    socket.emit('chat:history', room.chats);
+    this.attachSeat(socket, room, player);
     return { ok: true, roomCode: code, playerId: player.id };
   }
 
@@ -355,6 +539,8 @@ export class RoomManager {
     if (idx === -1) return { ok: false, error: '目标玩家不存在' };
 
     const [removed] = room.state.players.splice(idx, 1);
+    room.accounts.delete(removed.id);
+    room.leftHumans.delete(removed.id);
     const sid = room.sockets.get(removed.id);
     if (sid) {
       room.sockets.delete(removed.id);
@@ -380,7 +566,17 @@ export class RoomManager {
     const { room, player } = ctx;
 
     if (!player.isHost) return { ok: false, error: '只有房主可以修改房间设置' };
-    if (room.state.phase !== 'WAITING') return { ok: false, error: '游戏开始后无法修改设置' };
+    if (room.state.phase !== 'WAITING') {
+      // Visibility and the room name can change at any time; everything else only before the start.
+      const onlyListing = Object.keys(settings ?? {}).every((k) => k === 'visibility' || k === 'roomName');
+      if (!onlyListing) return { ok: false, error: '游戏开始后无法修改设置' };
+      if (settings.visibility === 'public' || settings.visibility === 'private') room.state.settings.visibility = settings.visibility;
+      if (typeof settings.roomName === 'string') {
+        room.state.settings.roomName = cleanRoomName(settings.roomName) || room.state.settings.roomName;
+      }
+      this.broadcastState(room);
+      return { ok: true };
+    }
 
     let mapChanged = false;
     if (typeof settings.mapId === 'string' && settings.mapId !== room.map.compiled.id) {
@@ -430,6 +626,14 @@ export class RoomManager {
       freeParkingJackpot: nextJackpot,
       turnLimit: nextTurnLimit,
       goalNetWorth: nextGoal,
+      visibility:
+        settings.visibility === 'public' || settings.visibility === 'private'
+          ? settings.visibility
+          : room.state.settings.visibility ?? 'public',
+      roomName:
+        typeof settings.roomName === 'string'
+          ? cleanRoomName(settings.roomName) || room.state.settings.roomName
+          : room.state.settings.roomName,
       // A map switch above already reset these to the new map's house rules.
       houseRules:
         settings.houseRules !== undefined
@@ -460,17 +664,14 @@ export class RoomManager {
 
     if (room.state.phase === 'WAITING') {
       const [removed] = room.state.players.splice(pIdx, 1);
-      if (removed.isHost) {
-        const nextHuman = room.state.players.find((p) => !p.isAI);
-        if (nextHuman) {
-          nextHuman.isHost = true;
-        } else {
-          // Only AI left -> destroy room
-          this.clearRoomTimers(room);
-          this.rooms.delete(info.roomCode);
-          return;
-        }
+      room.accounts.delete(removed.id);
+      const nextHuman = room.state.players.find((p) => !p.isAI);
+      if (!nextHuman) {
+        // A room only lives while it has a human seat.
+        this.closeRoom(info.roomCode, '房间里没有真人玩家了，已关闭');
+        return;
       }
+      if (removed.isHost) nextHuman.isHost = true;
       room.state.logs.push({
         id: genId('log'),
         timestamp: Date.now(),
@@ -481,10 +682,16 @@ export class RoomManager {
       return;
     }
 
-    // Active game: mark disconnected & autoPilot
+    // In a game (or after it) the seat stays, on autopilot; the room closes once every human has left.
     const player = room.state.players[pIdx];
     player.connected = false;
-    player.autoPilot = true;
+    if (room.state.phase !== 'GAME_OVER') player.autoPilot = true;
+    if (!player.isAI) room.leftHumans.add(player.id);
+    const humans = room.state.players.filter((p) => !p.isAI);
+    if (humans.every((p) => room.leftHumans.has(p.id))) {
+      this.closeRoom(info.roomCode, '真人玩家都离开了，房间已关闭');
+      return;
+    }
     this.broadcastState(room);
     this.scheduleRoomProgression(room);
   }
@@ -521,6 +728,7 @@ export class RoomManager {
 
     // Human manual input disables autoPilot
     player.autoPilot = false;
+    if (!player.isAI) this.markHumanActivity(room);
     return this.executeIntent(room, player.id, intent);
   }
 
@@ -542,7 +750,7 @@ export class RoomManager {
     };
     room.chats.push(msg);
     if (room.chats.length > 50) room.chats = room.chats.slice(-50);
-    room.state.lastActivityAt = Date.now();
+    this.markHumanActivity(room);
     this.io.to(room.state.roomCode).emit('chat:message', msg);
     return { ok: true };
   }
@@ -556,6 +764,7 @@ export class RoomManager {
     if (!res.ok) return { ok: false, error: res.error };
 
     room.state = res.state;
+    if (this.trackRounds(room)) return { ok: true };
     this.broadcastState(room);
     this.scheduleRoomProgression(room);
     return { ok: true };

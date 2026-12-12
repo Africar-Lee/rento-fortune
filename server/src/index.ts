@@ -7,6 +7,8 @@ import { Server } from 'socket.io';
 import type { ClientIntent, RoomSettingsPatch } from '@rento/shared';
 import { MapRegistry, resolveMapsDir } from './maps.js';
 import { RoomManager } from './roomManager.js';
+import { AccountStore, resolveDataDir } from './accounts.js';
+import { registerAuthRoutes, socketAuthMiddleware } from './authRoutes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 3000);
@@ -31,6 +33,25 @@ async function bootstrap() {
   if (!mapsDir) throw new Error('maps/ directory with *.map.json not found (set MAPS_DIR)');
   const maps = MapRegistry.load(mapsDir);
 
+  const dataDir = resolveDataDir();
+  // In production nobody becomes admin just by registering first: the server is public, so a
+  // stranger could beat you to it. Set RENTO_ADMIN_USERNAME / RENTO_ADMIN_PASSWORD instead.
+  const firstUserBecomesAdmin = process.env.NODE_ENV !== 'production' || process.env.RENTO_FIRST_USER_ADMIN === '1';
+  const accounts = new AccountStore(dataDir, Date.now, { firstUserBecomesAdmin });
+  const adminUser = process.env.RENTO_ADMIN_USERNAME;
+  const adminPassword = process.env.RENTO_ADMIN_PASSWORD;
+  if (adminUser && adminPassword) {
+    const res = accounts.ensureAdmin(adminUser, adminPassword);
+    console.log(res.ok ? `[accounts] admin "${res.account.username}" is ready` : `[accounts] RENTO_ADMIN_USERNAME ignored: ${res.error}`);
+  }
+  console.log(
+    `[accounts] ${accounts.count()} account(s) in ${dataDir}` +
+      (accounts.count() === 0 && firstUserBecomesAdmin ? ' — the first account to register becomes an admin' : '')
+  );
+  if (!firstUserBecomesAdmin && !accounts.list().some((a) => a.role === 'admin' && a.status === 'active')) {
+    console.warn('[accounts] no admin yet: set RENTO_ADMIN_USERNAME and RENTO_ADMIN_PASSWORD, or nobody can approve sign-ups');
+  }
+
   const fastify = Fastify({ logger: false });
 
   const io = new Server(fastify.server, {
@@ -44,6 +65,10 @@ async function bootstrap() {
   });
 
   const roomManager = new RoomManager(io, maps);
+
+  // Every socket belongs to a logged-in account (handshake auth.token).
+  io.use(socketAuthMiddleware(accounts));
+  registerAuthRoutes(fastify, { store: accounts, rooms: roomManager, io });
 
   fastify.get('/healthz', async () => {
     const mem = process.memoryUsage();
@@ -87,15 +112,18 @@ async function bootstrap() {
 
   io.on('connection', (socket) => {
     socket.emit('maps:list', maps.summaries());
+    socket.emit('rooms:list', roomManager.listRooms());
     socket.on('maps:list', (ack?: (res: unknown) => void) => {
       ack?.(maps.summaries());
+    });
+    socket.on('rooms:list', (ack?: (res: unknown) => void) => {
+      ack?.(roomManager.listRooms());
     });
 
     socket.on(
       'room:create',
       (
         payload: {
-          name: string;
           avatarColor?: string;
           avatarIcon?: string;
           settings?: RoomSettingsPatch;
@@ -117,12 +145,15 @@ async function bootstrap() {
       (
         payload: {
           roomCode: string;
-          name: string;
           avatarColor?: string;
           avatarIcon?: string;
         },
         ack?: (res: unknown) => void
       ) => {
+        if (!payload || typeof payload !== 'object') {
+          ack?.({ ok: false, error: '参数错误' });
+          return;
+        }
         const res = roomManager.joinRoom(socket, payload);
         ack?.(res);
       }
@@ -134,6 +165,10 @@ async function bootstrap() {
         payload: { roomCode: string; playerToken: string },
         ack?: (res: unknown) => void
       ) => {
+        if (!payload || typeof payload !== 'object') {
+          ack?.({ ok: false, error: '参数错误' });
+          return;
+        }
         const res = roomManager.reconnect(socket, payload);
         ack?.(res);
       }
