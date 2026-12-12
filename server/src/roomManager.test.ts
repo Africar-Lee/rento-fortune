@@ -222,7 +222,7 @@ describe('room lifecycle', () => {
     try {
       const { mgr, sent } = setup();
       const host = fakeSocket('s1');
-      const res = mgr.createRoom(host, { settings: { turnLimit: 0, goalNetWorth: 0 } });
+      const res = mgr.createRoom(host, { settings: { startingCash: 5000, turnLimit: 0, goalNetWorth: 0 } });
       if (!res.ok) throw new Error(res.error);
       mgr.addAI(host);
       expect(mgr.handleIntent(host, { type: 'START_GAME' }).ok).toBe(true);
@@ -245,7 +245,7 @@ describe('room lifecycle', () => {
     try {
       const { mgr } = setup();
       const host = fakeSocket('s1');
-      const res = mgr.createRoom(host, { settings: { turnLimit: 0, goalNetWorth: 0 } });
+      const res = mgr.createRoom(host, { settings: { startingCash: 5000, turnLimit: 0, goalNetWorth: 0 } });
       if (!res.ok) throw new Error(res.error);
       mgr.addAI(host);
       mgr.handleIntent(host, { type: 'START_GAME' });
