@@ -87,6 +87,17 @@
       #111111 6px 12px
     );
   }
+  /* Sea areas on the board: ink waves on blue. */
+  .sea-waves {
+    background-color: #7cc6fe;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='14'%3E%3Cpath d='M0 9 Q7 3 14 9 T28 9' fill='none' stroke='%23111111' stroke-opacity='.28' stroke-width='1.8'/%3E%3C/svg%3E");
+    background-size: 28px 14px;
+  }
+  .land-dots {
+    background-color: #e9dcb4;
+    background-image: radial-gradient(rgba(17, 17, 17, 0.16) 1.2px, transparent 1.6px);
+    background-size: 9px 9px;
+  }
   .mortgaged-stripes {
     background-image: repeating-linear-gradient(135deg, #ffffff 0 6px, #dddddd 6px 12px);
   }

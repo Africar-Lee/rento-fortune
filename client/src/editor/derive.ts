@@ -5,10 +5,11 @@ import {
   routeEdges,
   type CompiledMap,
   type MapDef,
+  type MapArea,
   type MapIssue,
   type MapTile,
 } from '@rento/shared/map';
-import { boundsOf, hasCoord } from './model';
+import { boundsOf, hasCoord, isAreaRect } from './model';
 
 export interface EditorEdge {
   a: string;
@@ -27,6 +28,8 @@ export interface Derived {
   edges: EditorEdge[];
   junctions: Set<string>;
   merges: Set<string>;
+  /** Areas whose rect is usable, for drawing (others show up as issues). */
+  areas: MapArea[];
   /** Compiled economy, when the map compiles (prices shown on tiles). */
   compiled: CompiledMap | null;
   /** View window in grid cells. */
@@ -76,10 +79,11 @@ export function deriveView(def: MapDef): Derived {
     }
   }
   const { junctions, merges } = decisionPoints(directed);
+  const areas = (def.areas ?? []).filter((a) => a && typeof a.id === 'string' && isAreaRect(a.rect));
 
   let compiled: CompiledMap | null = null;
   try {
-    compiled = compileMap({ ...def, tiles, routes, districts: def.districts.filter((d) => d && typeof d.id === 'string') });
+    compiled = compileMap({ ...def, tiles, routes, areas, districts: def.districts.filter((d) => d && typeof d.id === 'string') });
   } catch {
     compiled = null;
   }
@@ -100,7 +104,7 @@ export function deriveView(def: MapDef): Derived {
     };
   }
 
-  return { tiles, byId, edges: [...edgeMap.values()], junctions, merges, compiled, view };
+  return { tiles, byId, edges: [...edgeMap.values()], junctions, merges, areas, compiled, view };
 }
 
 /** Worst severity per tile id. */

@@ -230,6 +230,29 @@ export function Board({
             style={{ width: W + FRAME * 2, height: H + FRAME * 2, padding: FRAME }}
           >
             <div className="relative" style={{ width: W, height: H }}>
+              {/* Seas and other named areas, under everything */}
+              {map.areas.map((a) => {
+                const [ax, ay, aw, ah] = a.rect;
+                const w = aw * cell - g * 2;
+                const h = ah * cell - g * 2;
+                const fs = clamp(Math.round(Math.min(w / (a.name.length + 0.8), h / 2.6)), 12, 46);
+                return (
+                  <div
+                    key={`area-${a.id}`}
+                    aria-label={a.name}
+                    className={`absolute grid place-items-center border-3 border-ink ${a.kind === 'land' ? 'land-dots' : 'sea-waves'}`}
+                    style={{ left: (ax - minX) * cell + g, top: (ay - minY) * cell + g, width: w, height: h }}
+                  >
+                    <span
+                      className="-rotate-3 whitespace-nowrap border-3 border-ink bg-white px-1.5 font-display leading-tight shadow-hard-xs"
+                      style={{ fontSize: fs }}
+                    >
+                      {a.name}
+                    </span>
+                  </div>
+                );
+              })}
+
               {/* Roads */}
               {geometry.edges.map((e) => {
                 const a = map.tiles[e.from];
@@ -304,7 +327,7 @@ export function Board({
                     onClick={() => onTileClick(t.index)}
                     onMouseEnter={() => optIdx !== undefined && setHoverOption(optIdx)}
                     onMouseLeave={() => optIdx !== undefined && setHoverOption(null)}
-                    aria-label={`${t.name}${sub ? ` ${sub}` : ''}`}
+                    aria-label={`${t.name}${sub ? ` ${sub}` : ''}${t.passToll ? ` 咽喉过路费${formatMoney(t.passToll)}` : ''}`}
                     className={`absolute flex flex-col overflow-hidden border-3 border-ink text-center ${
                       own?.mortgaged ? 'mortgaged-stripes' : ''
                     } ${optIdx !== undefined && iChoose ? 'cursor-pointer' : ''}`}
@@ -324,7 +347,10 @@ export function Board({
                     }}
                   >
                     {band && (
-                      <div className="shrink-0 border-b-3 border-ink" style={{ height: bandH, background: band }} />
+                      <div className="flex shrink-0 border-b-3 border-ink" style={{ height: bandH, background: band }}>
+                        {/* Chokepoint: hazard stripes like a toll gate, because passing it costs money once owned. */}
+                        {t.passToll ? <div className="hazard h-full border-r-3 border-ink" style={{ width: '38%' }} /> : null}
+                      </div>
                     )}
                     {t.type === 'toll' && <div className="hazard shrink-0 border-b-3 border-ink" style={{ height: bandH }} />}
                     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-[2px] px-[2px]">

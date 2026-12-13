@@ -36,6 +36,18 @@ export function MiniMap({ map, cell = 14 }: { map: CompiledMap; cell?: number })
       aria-label={`${map.name} 地图预览，${map.tiles.length} 格`}
       className="max-w-full"
     >
+      {map.areas.map((a) => (
+        <rect
+          key={`area-${a.id}`}
+          x={(a.rect[0] - minX) * cell + 1}
+          y={(a.rect[1] - minY) * cell + 1}
+          width={a.rect[2] * cell - 2}
+          height={a.rect[3] * cell - 2}
+          fill={a.kind === 'land' ? '#E9DCB4' : '#7CC6FE'}
+          stroke={INK}
+          strokeWidth={2}
+        />
+      ))}
       {tiles.map((t) => (
         <rect key={t.key} x={t.x + 1} y={t.y + 1} width={cell - 2} height={cell - 2} fill={t.fill} stroke={INK} strokeWidth={2} />
       ))}

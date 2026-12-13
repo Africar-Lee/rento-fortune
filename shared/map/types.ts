@@ -123,6 +123,12 @@ export interface MapTile {
   rent?: number[];
   /** 收费站过路费（toll），默认 50。 */
   fee?: number;
+  /**
+   * 咽喉过路费（property，可选）：有人买下这块地后，其他玩家从这格经过（不停下）要付给地主这么多钱，
+   * 地主集齐整个区时翻倍。停在这格上照常收租，不另收过路费。已抵押、或地主服刑且村规不许服刑收租时不收。
+   * 适合海峡、运河、关隘这类"卡在路上"的地块。
+   */
+  passToll?: number;
   /** 税额（tax），默认 100。 */
   amount?: number;
   description?: string;
@@ -140,6 +146,23 @@ export interface MapRoute {
   twoWay?: boolean;
   /** 按行进方向排列的格子 id，至少 2 个（环至少 3 个）。 */
   tiles: string[];
+}
+
+/** 区域的画法：sea = 海洋湖泊（蓝色波纹），land = 陆地（浅色）。 */
+export const MAP_AREA_KINDS = ['sea', 'land'] as const;
+export type MapAreaKind = (typeof MAP_AREA_KINDS)[number];
+
+/**
+ * 装饰区域：棋盘上一块没有格子的矩形空地，画成海洋或陆地并写上名字，比如被几条路围起来的"地中海"。
+ * 只影响画面，不影响玩法；骰子和卡牌不会放在区域上。
+ */
+export interface MapArea {
+  id: string;
+  name: string;
+  /** 默认 sea。 */
+  kind?: MapAreaKind;
+  /** [x, y, 宽, 高]，网格单位；区域里不能有格子。 */
+  rect: [number, number, number, number];
 }
 
 export type MapCardEffect =
@@ -200,6 +223,8 @@ export interface MapDef {
   tiles: MapTile[];
   routes: MapRoute[];
   decks?: MapDecks;
+  /** 装饰区域（海洋、湖泊等），可选。 */
+  areas?: MapArea[];
 }
 
 /* ---------------------------------------------------------------- */
@@ -227,6 +252,17 @@ export interface CompiledTile {
   rent: number[] | null;
   fee: number | null;
   amount: number | null;
+  /** Paid to the owner by others passing through (property only); null when the tile has none. */
+  passToll: number | null;
+  /** The map author's note on this tile, shown when a player inspects it. */
+  description: string | null;
+}
+
+export interface CompiledArea {
+  id: string;
+  name: string;
+  kind: MapAreaKind;
+  rect: [number, number, number, number];
 }
 
 export interface CompiledDistrict {
@@ -253,6 +289,7 @@ export interface CompiledMap {
   transitIds: string[];
   utilityIds: string[];
   decks: { chance: MapCard[]; fate: MapCard[] };
+  areas: CompiledArea[];
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
 }
 

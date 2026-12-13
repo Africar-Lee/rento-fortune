@@ -28,6 +28,8 @@ interface Props {
   brushType: MapTileType;
   selection: Selection;
   highlightRouteId: string | null;
+  /** Area to outline (the one open in the area panel). */
+  selectedAreaId: string | null;
   heat: Record<string, number> | null;
   /** Changes when the canvas should refit (template or import). */
   fitKey: number;
@@ -103,6 +105,7 @@ export function EditorCanvas({
   brushType,
   selection,
   highlightRouteId,
+  selectedAreaId,
   heat,
   fitKey,
   focus,
@@ -422,7 +425,11 @@ export function EditorCanvas({
               : undefined,
           }}
         >
-          {band && <div className="shrink-0 border-b-3 border-ink" style={{ height: bandH, background: band }} />}
+          {band && (
+            <div className="flex shrink-0 border-b-3 border-ink" style={{ height: bandH, background: band }}>
+              {t.type === 'property' && t.passToll ? <div className="hazard h-full border-r-3 border-ink" style={{ width: '38%' }} /> : null}
+            </div>
+          )}
           {t.type === 'toll' && <div className="hazard shrink-0 border-b-3 border-ink" style={{ height: bandH }} />}
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-[2px] px-[2px]">
             {t.type !== 'toll' && t.type !== 'property' && card >= 50 ? <TileIcon type={t.type} size={iconSize} tags={t.tags ?? []} /> : null}
@@ -630,6 +637,32 @@ export function EditorCanvas({
               onPointerCancel={finish}
               onPointerLeave={() => !downRef.current && setHover(null)}
             >
+              {derived.areas.map((a) => {
+                const [ax, ay, aw, ah] = a.rect;
+                const pos = px(ax, ay);
+                const w = aw * cell - g * 2;
+                const h = ah * cell - g * 2;
+                const fs = clamp(Math.round(Math.min(w / (a.name.length + 0.8), h / 2.6)), 11, 40);
+                const sel = selectedAreaId === a.id;
+                return (
+                  <div
+                    key={`area-${a.id}`}
+                    className={`pointer-events-none absolute grid place-items-center border-3 border-ink ${a.kind === 'land' ? 'land-dots' : 'sea-waves'}`}
+                    style={{
+                      left: pos.left + g,
+                      top: pos.top + g,
+                      width: w,
+                      height: h,
+                      zIndex: 0,
+                      boxShadow: sel ? `0 0 0 3px ${BRAND.yellow}, 0 0 0 6px ${INK}` : undefined,
+                    }}
+                  >
+                    <span className="-rotate-3 whitespace-nowrap border-3 border-ink bg-white px-1.5 font-display leading-tight" style={{ fontSize: fs }}>
+                      {a.name || '海域'}
+                    </span>
+                  </div>
+                );
+              })}
               {roadLayer.out}
               {roadLayer.lit}
               {roadLayer.bad.length > 0 && (

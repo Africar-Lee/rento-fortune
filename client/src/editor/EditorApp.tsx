@@ -41,6 +41,7 @@ import { loadDraft, useMapHistory } from './useMapHistory';
 import { TilePanel } from './panels/TilePanel';
 import { DistrictPanel } from './panels/DistrictPanel';
 import { RoutePanel } from './panels/RoutePanel';
+import { AreaPanel } from './panels/AreaPanel';
 import { RulesPanel } from './panels/RulesPanel';
 import { CardsPanel } from './panels/CardsPanel';
 import { JsonPanel } from './panels/JsonPanel';
@@ -48,12 +49,13 @@ import { IssuesPanel } from './panels/IssuesPanel';
 import { SimPanel, type SimResult } from './panels/SimPanel';
 import { districtTint } from '../lib/theme';
 
-type Tab = 'tile' | 'district' | 'route' | 'rules' | 'cards' | 'json' | 'issues' | 'sim';
+type Tab = 'tile' | 'district' | 'route' | 'area' | 'rules' | 'cards' | 'json' | 'issues' | 'sim';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'tile', label: '格子' },
   { id: 'district', label: '街区' },
   { id: 'route', label: '路线' },
+  { id: 'area', label: '海域' },
   { id: 'rules', label: '规则' },
   { id: 'cards', label: '卡牌' },
   { id: 'json', label: 'JSON' },
@@ -79,6 +81,7 @@ export default function EditorApp() {
   const [selectionRaw, setSelection] = useState<Selection>(null);
   const [tab, setTab] = useState<Tab>('tile');
   const [highlightRoute, setHighlightRoute] = useState<string | null>(null);
+  const [selectedArea, setSelectedArea] = useState<string | null>(null);
   const [modal, setModal] = useState<'template' | 'import' | null>(firstVisit ? 'template' : null);
   const [fitKey, setFitKey] = useState(0);
   const [focus, setFocus] = useState<{ tileId: string; n: number } | null>(null);
@@ -190,6 +193,7 @@ export default function EditorApp() {
       return;
     }
     if (i.path.startsWith('districts')) setTab('district');
+    else if (i.path.startsWith('areas')) setTab('area');
     else if (i.path.startsWith('decks')) setTab('cards');
     else if (i.path.startsWith('rules') || ['id', 'name', 'description'].includes(i.path)) setTab('rules');
     else setTab('json');
@@ -433,6 +437,7 @@ export default function EditorApp() {
             brushType={brushType}
             selection={selection}
             highlightRouteId={highlightRoute}
+            selectedAreaId={tab === 'area' ? selectedArea : null}
             heat={heat}
             fitKey={fitKey}
             focus={focus}
@@ -447,7 +452,7 @@ export default function EditorApp() {
 
         {/* Panels */}
         <aside className="flex w-[392px] shrink-0 flex-col border-3 border-ink bg-paper shadow-hard-md">
-          <nav className="grid shrink-0 grid-cols-8 border-b-3 border-ink bg-white" role="tablist">
+          <nav className="grid shrink-0 grid-cols-9 border-b-3 border-ink bg-white" role="tablist">
             {TABS.map((t, i) => (
               <button
                 key={t.id}
@@ -495,6 +500,7 @@ export default function EditorApp() {
             {tab === 'route' && (
               <RoutePanel def={def} apply={apply} selection={selection} onSelect={select} setHighlight={setHighlightRoute} />
             )}
+            {tab === 'area' && <AreaPanel def={def} apply={apply} selected={selectedArea} onSelect={setSelectedArea} />}
             {tab === 'rules' && <RulesPanel def={def} apply={apply} />}
             {tab === 'cards' && <CardsPanel def={def} apply={apply} />}
             {tab === 'json' && <JsonPanel def={def} apply={apply} issues={validation.issues} />}

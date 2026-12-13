@@ -47,6 +47,11 @@ export function computeGeometry(map: CompiledMap): BoardGeometry {
 
   const occupied: boolean[][] = Array.from({ length: rows }, () => Array<boolean>(cols).fill(false));
   for (const t of map.tiles) occupied[t.at[1] - minY][t.at[0] - minX] = true;
+  // Seas and other drawn areas are not free space for the stage either.
+  for (const a of map.areas) {
+    const [ax, ay, aw, ah] = a.rect;
+    for (let y = ay; y < ay + ah; y++) for (let x = ax; x < ax + aw; x++) occupied[y - minY][x - minX] = true;
+  }
 
   const emptyRects: CellRect[] = [];
   for (let k = 0; k < 3; k++) {

@@ -220,6 +220,9 @@ function RulesModal({ map, state, onClose }: { map: CompiledMap; state: PublicRo
     ['岔路', '掷完骰子能走到不同格子时，自己选落点；不能掉头'],
     ['单行道', '黄色箭头指明方向；没有箭头的路两头都能走'],
     ['收费站', '路过和停下都要交过路费'],
+    ...(map.tiles.some((t) => t.passToll)
+      ? ([['咽喉要道', '色条上带黄黑斜纹的地产：有主后别人路过要付地主过路费，集齐全区翻倍；停下照常收租']] as [string, string][])
+      : []),
     ['入狱', `最多关 ${r.maxJailTurns} 回合；保释金 ${formatMoney(r.jailBail)}，或掷出豹子出狱`],
     ['豹子', '两颗骰子点数相同，再掷一次；连续三次直接入狱'],
     [

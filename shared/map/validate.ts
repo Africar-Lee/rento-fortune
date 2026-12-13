@@ -2,6 +2,7 @@ import { DEFAULT_RULES, RENT_SCALE_MAX, RENT_SCALE_MIN } from './economy.js';
 import { compileMap, routeEdges } from './compile.js';
 import {
   BUILD_MODES,
+  MAP_AREA_KINDS,
   MAP_CARD_EFFECT_KINDS,
   MAP_DECK_TYPES,
   MAP_FORMAT_VERSION,
@@ -12,6 +13,7 @@ import {
   MAP_TILE_TYPES,
 } from './types.js';
 import type {
+  MapArea,
   MapCard,
   MapDef,
   MapDistrict,
@@ -24,12 +26,15 @@ import type {
 
 type Obj = Record<string, unknown>;
 
-const TOP_KEYS = ['$schema', 'formatVersion', 'id', 'name', 'description', 'rules', 'districts', 'tiles', 'routes', 'decks'];
+const TOP_KEYS = ['$schema', 'formatVersion', 'id', 'name', 'description', 'rules', 'districts', 'tiles', 'routes', 'decks', 'areas'];
 const RULE_KEYS = ['startCash', 'passStartBonus', 'jailBail', 'maxJailTurns', 'rentScale', 'goalNetWorth', 'houseRules'];
 const HOUSE_RULE_KEYS = ['buildMode', 'revisitMaxLevel', 'rentInJail', 'doubleStartOnLanding', 'auctionOnDecline'];
 const BUILD_MODE_LABEL: Record<string, string> = { set: '集齐全区才能盖', revisit: '停到自己地产上加盖', both: '两种都行' };
 const DISTRICT_KEYS = ['id', 'name', 'color', 'tier', 'description'];
-const TILE_KEYS = ['id', 'type', 'name', 'at', 'district', 'tags', 'price', 'houseCost', 'rent', 'fee', 'amount', 'description'];
+const TILE_KEYS = ['id', 'type', 'name', 'at', 'district', 'tags', 'price', 'houseCost', 'rent', 'fee', 'amount', 'passToll', 'description'];
+const AREA_KEYS = ['id', 'name', 'kind', 'rect'];
+/** Areas are decoration: anything larger than this is almost certainly a typo. */
+const AREA_MAX_SIDE = 60;
 const ROUTE_KEYS = ['id', 'name', 'loop', 'twoWay', 'tiles'];
 const CARD_KEYS = ['id', 'title', 'text', 'effect'];
 const EFFECT_KEYS: Record<string, string[]> = {
@@ -407,6 +412,7 @@ export function validateMap(input: unknown): MapValidationResult {
     c.int(raw, 'houseCost', path, { min: 1 });
     c.int(raw, 'fee', path, { min: 0 });
     c.int(raw, 'amount', path, { min: 0 });
+    c.int(raw, 'passToll', path, { min: 0 });
     if (raw.rent !== undefined && (!Array.isArray(raw.rent) || !raw.rent.every((n) => isInt(n) && n >= 0))) {
       c.error('WRONG_TYPE', `${path}.rent`, '"rent" 必须是非负整数数组。', '写成 "rent": [4, 20, 60, 155, 215, 275]，或删掉它使用默认租金。');
     }
@@ -657,6 +663,9 @@ export function validateMap(input: unknown): MapValidationResult {
     if (tile.amount !== undefined && tile.type !== 'tax') {
       c.warn('OVERRIDE_IGNORED', `${path}.amount`, '"amount" 只对税务格（tax）生效。', '删掉这个字段，或把格子类型改成 "tax"。', [tile.id]);
     }
+    if (tile.passToll !== undefined && tile.type !== 'property') {
+      c.warn('OVERRIDE_IGNORED', `${path}.passToll`, '"passToll"（咽喉过路费）只对地产（property）生效。', '删掉这个字段，或把格子类型改成 "property"。', [tile.id]);
+    }
   }
 
   // District sizes
@@ -694,6 +703,72 @@ export function validateMap(input: unknown): MapValidationResult {
     } else {
       occupied.set(key, t);
     }
+  }
+
+  // Areas (decoration): well formed, unique, and never on top of a tile.
+  const rawAreas = input.areas;
+  if (rawAreas !== undefined && !Array.isArray(rawAreas)) {
+    c.error('WRONG_TYPE', 'areas', '"areas" 必须是数组。', '写成 "areas": [{ "id": "med-sea", "name": "地中海", "rect": [13, 1, 3, 3] }]，或删掉。');
+  }
+  const areas: Array<{ area: MapArea; path: string }> = [];
+  (Array.isArray(rawAreas) ? rawAreas : []).forEach((raw, i) => {
+    const path = `areas[${i}]`;
+    if (!isObj(raw)) {
+      c.error('WRONG_TYPE', path, '每个区域必须是对象。', '写成 { "id": "med-sea", "name": "地中海", "rect": [13, 1, 3, 3] }。');
+      return;
+    }
+    c.unknownKeys(raw, AREA_KEYS, path);
+    const id = c.id(raw, 'id', path, '区域');
+    const name = c.requiredString(raw, 'name', path, '区域');
+    if (raw.kind !== undefined && !(MAP_AREA_KINDS as readonly unknown[]).includes(raw.kind)) {
+      c.error('WRONG_TYPE', `${path}.kind`, `区域类型 ${JSON.stringify(raw.kind)} 不存在。`, `可选：${listHint([...MAP_AREA_KINDS])}，不写就是 "sea"。`);
+    }
+    const rect = raw.rect;
+    const rectOk =
+      Array.isArray(rect) &&
+      rect.length === 4 &&
+      rect.every((n) => isInt(n)) &&
+      (rect[0] as number) >= 0 &&
+      (rect[1] as number) >= 0 &&
+      (rect[2] as number) >= 1 &&
+      (rect[3] as number) >= 1 &&
+      (rect[2] as number) <= AREA_MAX_SIDE &&
+      (rect[3] as number) <= AREA_MAX_SIDE;
+    if (!rectOk) {
+      c.error(
+        'INVALID_AREA_RECT',
+        `${path}.rect`,
+        `区域范围 ${JSON.stringify(rect)} 不合法。`,
+        `写成 [x, y, 宽, 高]：x、y 是非负整数，宽和高是 1–${AREA_MAX_SIDE} 的整数，如 [13, 1, 3, 3]。`
+      );
+    }
+    if (id !== undefined && name !== undefined && rectOk) areas.push({ area: raw as unknown as MapArea, path });
+  });
+  dupCheck(areas, (a) => a.area.id, (a) => a.path, '区域');
+  const cellsOf = (r: [number, number, number, number]) => {
+    const out: string[] = [];
+    for (let y = r[1]; y < r[1] + r[3]; y++) for (let x = r[0]; x < r[0] + r[2]; x++) out.push(`${x},${y}`);
+    return out;
+  };
+  const areaAt = new Map<string, string>();
+  for (const { area, path } of areas) {
+    const covered = cellsOf(area.rect)
+      .map((k) => occupied.get(k)?.tile.id)
+      .filter((tid): tid is string => tid !== undefined);
+    if (covered.length) {
+      c.error(
+        'AREA_OVERLAPS_TILE',
+        `${path}.rect`,
+        `区域 "${area.id}" 盖住了格子 ${listHint(covered, 6)}。`,
+        '区域只能画在没有格子的空地上：缩小或挪动它的 rect。',
+        covered
+      );
+    }
+    const clash = cellsOf(area.rect).map((k) => areaAt.get(k)).find((other) => other !== undefined);
+    if (clash) {
+      c.warn('AREA_OVERLAP', `${path}.rect`, `区域 "${area.id}" 和 "${clash}" 重叠，会画在一起。`, '挪开其中一个，或把它们合成一个区域。');
+    }
+    for (const k of cellsOf(area.rect)) if (!areaAt.has(k)) areaAt.set(k, area.id);
   }
 
   // Routes

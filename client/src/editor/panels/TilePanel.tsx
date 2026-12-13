@@ -143,6 +143,11 @@ export function TilePanel({
           <NumberListInput value={tile.rent} placeholder={ct?.rent?.join(', ') ?? ''} onChange={(v) => set({ rent: v }, 'rent')} />
         </Row>
       )}
+      {tile.type === 'property' && (
+        <Row label="咽喉过路费" hint="有主后别人路过付给地主，集齐全区翻倍；空 = 没有">
+          <NumberInput value={tile.passToll} min={0} placeholder="无" onChange={(v) => set({ passToll: v || undefined }, 'passToll')} />
+        </Row>
+      )}
       {tile.type === 'toll' && (
         <Row label="过路费" hint="路过和停下都收">
           <NumberInput value={tile.fee} min={0} placeholder={String(ct?.fee ?? 50)} onChange={(v) => set({ fee: v }, 'fee')} />

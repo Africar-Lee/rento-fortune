@@ -302,6 +302,107 @@ describe('movement', () => {
   });
 });
 
+describe('chokepoint pass tolls', () => {
+  // The test city with tolls for passing 北二 (25) and 东一 (25).
+  const TOLL_MAP = compileMap({
+    ...testMapDef(),
+    tiles: testMapDef().tiles.map((t) => (t.id === 'n2' || t.id === 'e1' ? { ...t, passToll: 25 } : t)),
+  });
+  const at = (id: string) => TOLL_MAP.byId[id].index;
+  /** Applies the intent and, like the server after the animation, finishes the move. */
+  const go = (state: RoomState, who: string, intent: Parameters<typeof applyIntent>[3], dice?: [number, number]) => {
+    const deps = { now: () => 3000, rollDice: dice ? () => dice : undefined };
+    let cur = ok(applyIntent(state, TOLL_MAP, who, intent, deps));
+    for (let guard = 0; cur.phase === 'MOVING' && guard < 5; guard++) cur = ok(applyIntent(cur, TOLL_MAP, who, { type: 'FINISH_MOVING' }, deps));
+    return cur;
+  };
+  const started = (players = 2) => {
+    const state = createInitialRoomState('ABCD', base('p1', '甲', true), TOLL_MAP, undefined, 1000);
+    for (let i = 2; i <= players; i++) state.players.push(createPlayer(TOLL_MAP, base(`p${i}`, `玩家${i}`), state.settings.startingCash));
+    return ok(applyIntent(state, TOLL_MAP, 'p1', { type: 'START_GAME' }, { now: () => 2000, shuffle: (arr) => [...arr] }));
+  };
+  const own = (state: RoomState, tileId: string, ownerId: string, extra: { mortgaged?: boolean } = {}) => {
+    state.properties[at(tileId)] = { ownerId, houses: 0, mortgaged: extra.mortgaged ?? false };
+  };
+  const put = (state: RoomState, id: string, tileId: string, cameFrom: string) => {
+    const p = player(state, id);
+    p.position = at(tileId);
+    p.trail = [at(cameFrom)];
+  };
+
+  it('compiles and validates the passToll field', () => {
+    expect(TOLL_MAP.byId.e1.passToll).toBe(25);
+    expect(TOLL_MAP.byId.e2.passToll).toBeNull();
+    const r = validateMap({ ...testMapDef(), tiles: testMapDef().tiles.map((t) => (t.id === 'tax' ? { ...t, passToll: 9 } : t)) });
+    expect(r.issues.some((i) => i.code === 'OVERRIDE_IGNORED' && i.path.endsWith('passToll'))).toBe(true);
+  });
+
+  it('charges the owner when a player passes, and only rent when a player stops there', () => {
+    let state = started();
+    own(state, 'e1', 'p2');
+    put(state, 'p1', 'ch', 'n2');
+    state = go(state, 'p1', { type: 'ROLL_DICE' }, [1, 2]); // ch → st1 → e1 → e2
+    expect(player(state, 'p1').position).toBe(at('e2'));
+    expect(player(state, 'p1').cash).toBe(1500 - 25);
+    expect(player(state, 'p2').cash).toBe(1500 + 25);
+    expect(state.logs.some((l) => l.message.includes('过路费：东一'))).toBe(true);
+
+    let other = started();
+    own(other, 'e1', 'p2');
+    put(other, 'p1', 'ch', 'n2');
+    other = go(other, 'p1', { type: 'ROLL_DICE' }, [1, 1]); // ch → st1 → e1: stops on it
+    const rent = calculateRent(other, TOLL_MAP, at('e1'), 2).amount;
+    expect(player(other, 'p1').cash).toBe(1500 - rent);
+    expect(other.logs.some((l) => l.message.includes('过路费'))).toBe(false);
+  });
+
+  it('doubles for the whole district and skips mortgaged lots and jailed owners', () => {
+    let state = started();
+    own(state, 'e1', 'p2');
+    own(state, 'e2', 'p2');
+    put(state, 'p1', 'ch', 'n2');
+    state = go(state, 'p1', { type: 'ROLL_DICE' }, [1, 2]);
+    const rentE2 = calculateRent(state, TOLL_MAP, at('e2'), 3).amount;
+    expect(player(state, 'p1').cash).toBe(1500 - 50 - rentE2);
+
+    let mortgaged = started();
+    own(mortgaged, 'e1', 'p2', { mortgaged: true });
+    put(mortgaged, 'p1', 'ch', 'n2');
+    mortgaged = go(mortgaged, 'p1', { type: 'ROLL_DICE' }, [1, 2]);
+    expect(player(mortgaged, 'p1').cash).toBe(1500);
+
+    let jailed = started();
+    jailed.settings.houseRules = { ...jailed.settings.houseRules!, rentInJail: false };
+    own(jailed, 'e1', 'p2');
+    player(jailed, 'p2').inJail = true;
+    put(jailed, 'p1', 'ch', 'n2');
+    jailed = go(jailed, 'p1', { type: 'ROLL_DICE' }, [1, 2]);
+    expect(player(jailed, 'p1').cash).toBe(1500);
+  });
+
+  it('shows the toll on the route choice', () => {
+    const state = started();
+    own(state, 'e1', 'p2');
+    put(state, 'p1', 'ch', 'n2');
+    const [option] = listMoveOptions(state, TOLL_MAP, 'p1', 3);
+    expect(option.tollTotal).toBe(25);
+    expect(listMoveOptions(state, TOLL_MAP, 'p2', 3)[0]?.tollTotal ?? 0).toBe(0);
+  });
+
+  it('turns the first unpaid toll into a debt and waives the rest of that walk', () => {
+    let state = started(3);
+    own(state, 'n2', 'p2');
+    own(state, 'e1', 'p3');
+    player(state, 'p1').cash = 10;
+    put(state, 'p1', 'start', 'gtj');
+    state = go(state, 'p1', { type: 'ROLL_DICE' }, [2, 4]); // start → … → e1 → e2
+    expect(player(state, 'p1').position).toBe(at('e2'));
+    expect(state.debt).toMatchObject({ creditorId: 'p2', amount: 25, postDebtTransition: 'RESOLVE_LANDING' });
+    expect(player(state, 'p3').cash).toBe(1500);
+    expect(state.logs.some((l) => l.message.includes('免付给 玩家3 的过路费'))).toBe(true);
+  });
+});
+
 describe('tolls', () => {
   it('charges a toll passed on the way', () => {
     let state = setupStartedGame(2);

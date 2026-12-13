@@ -4,7 +4,7 @@
  * balance check (in a web worker) both run on it.
  */
 import { chooseAIIntent } from './ai.js';
-import { applyIntent, calculateRent, createInitialRoomState, createPlayer, getPlayerNetWorth } from './engine.js';
+import { applyIntent, calculateRent, createInitialRoomState, createPlayer, getPlayerNetWorth, passTollOwed } from './engine.js';
 import { DEFAULT_HOUSE_RULES, mergeHouseRules } from './map/economy.js';
 import type { EngineDeps } from './engine.js';
 import type { CompiledMap, MapHouseRules } from './map/types.js';
@@ -261,6 +261,14 @@ export function simulateGame(
       const tolls = after.lastMove.steps.reduce((sum, i) => sum + (map.tiles[i]?.type === 'toll' ? map.tiles[i].fee ?? 0 : 0), 0);
       const paidNow = after.debt?.postDebtTransition === 'RESOLVE_LANDING' ? 0 : tolls;
       rec.tollsPaid += Math.min(paidNow, cashBefore + (after.lastMove.passedGo ? map.rules.passStartBonus : 0));
+      // Chokepoint tolls count as income of the chokepoint's district (ownership does not change mid-move).
+      after.lastMove.steps.slice(0, -1).forEach((i) => {
+        const owed = passTollOwed(state, map, i, actor);
+        const group = owed ? rentGroup(map, i) : null;
+        if (!owed || !group) return;
+        rent.set(group, (rent.get(group) ?? 0) + owed.amount);
+        rec.rentTotal += owed.amount;
+      });
     }
     state = after;
   }

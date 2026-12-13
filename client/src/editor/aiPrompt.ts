@@ -26,6 +26,8 @@ export function buildAiPrompt(def: MapDef, issues: MapIssue[]): string {
 8. 不要照搬现实中任何商业桌游的地名、地价或卡牌文字，全部原创。
 9. 不需要写价格和租金，留空会按档位自动计算；只有特意调整时才写 "price" / "rent"。
 10. 村规写在 "rules.houseRules"：buildMode 为 "set"（集齐同区才能盖，默认）、"revisit"（停在自己的地上加盖一级，适合新手图）或 "both"；revisitMaxLevel 1–5（5 = 酒店）；rentInJail、doubleStartOnLanding、auctionOnDecline 是开关。不改就别写。
+11. 卡在路上的地块（海峡、运河、关隘）可以给 "property" 加 "passToll"：有人买下后，别人从这格经过（不停下）要付这么多给地主，集齐全区翻倍。一般 15–40，别给太多格子加。
+12. 被路围起来的空地可以加装饰区域 "areas"：{ "id": "med-sea", "name": "地中海", "rect": [x, y, 宽, 高] }，"kind" 可选 "sea"（默认）或 "land"。区域里不能有格子，只影响画面。
 
 ${open ? `当前地图还有这些问题，请一并修好：\n${open}\n\n` : ''}JSON Schema：
 \`\`\`json

@@ -94,11 +94,22 @@ export function TileInspector({
           </div>
         )}
 
+        {tile.description && <p className="-mt-1 text-sm font-bold italic">{tile.description}</p>}
         {tile.price !== null && (
           <div className="grid grid-cols-3 gap-2">
             <Stat label="地价" value={formatMoney(tile.price)} />
             {tile.houseCost !== null && <Stat label="每栋" value={formatMoney(tile.houseCost)} />}
             <Stat label="抵押" value={formatMoney(mortgageValue(tile))} />
+          </div>
+        )}
+        {tile.passToll !== null && (
+          <div className="flex items-stretch border-3 border-ink bg-white">
+            <span className="hazard w-4 shrink-0 border-r-3 border-ink" aria-hidden="true" />
+            <p className="px-3 py-2 text-sm font-bold">
+              咽喉要道：有主之后，别人从这里经过（不停下）要付地主{' '}
+              <span className="font-mono">{formatMoney(tile.passToll)}</span>，集齐全区翻倍为{' '}
+              <span className="font-mono">{formatMoney(tile.passToll * 2)}</span>；停在这里照常收租。已抵押时不收。
+            </p>
           </div>
         )}
         {tile.type === 'tax' && <Stat label="税额" value={formatMoney(tile.amount ?? 0)} />}

@@ -85,9 +85,31 @@
           "items": { "$ref": "#/definitions/card" }
         }
       }
+    },
+    "areas": {
+      "type": "array",
+      "description": "装饰区域（可选）：棋盘上没有格子的矩形空地，画成海洋或陆地并写上名字，只影响画面。",
+      "items": { "$ref": "#/definitions/area" }
     }
   },
   "definitions": {
+    "area": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "rect"],
+      "properties": {
+        "id": { "$ref": "#/definitions/id", "description": "区域 id，例如 \"med-sea\"。" },
+        "name": { "type": "string", "minLength": 1, "description": "显示在区域中间的名字，例如 \"地中海\"。" },
+        "kind": { "enum": ["sea", "land"], "description": "sea = 海洋湖泊（蓝色波纹，默认），land = 陆地。" },
+        "rect": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0 },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "[x, y, 宽, 高]，网格单位；区域里不能有格子。"
+        }
+      }
+    },
     "id": {
       "type": "string",
       "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -165,6 +187,11 @@
         },
         "fee": { "type": "integer", "minimum": 0, "description": "收费站（toll）的过路费，默认 50。" },
         "amount": { "type": "integer", "minimum": 0, "description": "税务格（tax）的税额，默认 100。" },
+        "passToll": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "咽喉过路费（仅 property，可选）：有人买下后，其他玩家从这格经过（不停下）要付给地主这么多钱，地主集齐整个区时翻倍；停在这格上照常收租。适合海峡、运河、关隘。"
+        },
         "description": { "type": "string", "description": "格子的简介或风味文字。" }
       },
       "allOf": [

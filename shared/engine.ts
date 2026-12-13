@@ -159,7 +159,7 @@ export function listMoveOptions(
 ): MoveOption[] {
   const player = getPlayerById(state, playerId);
   if (!player || steps <= 0) return [];
-  return listMoveOptionsFrom(map, player.position, lastOf(player.trail), steps);
+  return listMoveOptionsFrom(map, player.position, lastOf(player.trail), steps, (idx) => passTollOwed(state, map, idx, playerId)?.amount ?? 0);
 }
 
 interface PathLabel {
@@ -192,7 +192,9 @@ export function listMoveOptionsFrom(
   map: CompiledMap,
   from: number,
   cameFrom: number | undefined,
-  steps: number
+  steps: number,
+  /** What the mover owes an owner for passing a tile (not for the tile it stops on). */
+  passTollAt: (tileIndex: number) => number = () => 0
 ): MoveOption[] {
   if (steps <= 0) return [];
   const start = startIndexOf(map);
@@ -220,7 +222,7 @@ export function listMoveOptionsFrom(
           target.minKey = minKey;
         }
         const t = map.tiles[n];
-        const fee = t?.type === 'toll' ? t.fee ?? 0 : 0;
+        const fee = (t?.type === 'toll' ? t.fee ?? 0 : 0) + (s < steps - 1 ? passTollAt(n) : 0);
         for (const label of entry.best) {
           if (!label) continue;
           const extended: PathLabel = {
@@ -537,6 +539,27 @@ export function redeemCostOf(tile: CompiledTile): number {
   return Math.ceil(((tile.price ?? 0) / 2) * 1.1);
 }
 
+/**
+ * What `moverId` pays for passing (not stopping on) tile `tileIndex`: its passToll, doubled when
+ * the owner holds the whole district. Nothing when the tile is unowned, the mover's own, or
+ * mortgaged, or when the owner is bankrupt or in jail and the house rules waive rent there.
+ */
+export function passTollOwed(
+  state: Pick<RoomState, 'properties' | 'players'> & { settings?: RoomSettings },
+  map: CompiledMap,
+  tileIndex: number,
+  moverId: string
+): { ownerId: string; amount: number } | null {
+  const tile = map.tiles[tileIndex];
+  const own = state.properties[tileIndex];
+  if (!tile?.passToll || !own || own.ownerId === moverId || own.mortgaged) return null;
+  const owner = state.players.find((p) => p.id === own.ownerId);
+  if (!owner || owner.bankrupt) return null;
+  if (owner.inJail && !houseRulesOf(state, map).rentInJail) return null;
+  const monopoly = tile.district ? hasDistrictMonopoly(state, map, tile.district, own.ownerId) : false;
+  return { ownerId: own.ownerId, amount: tile.passToll * (monopoly ? 2 : 1) };
+}
+
 export function calculateRent(
   state: Pick<RoomState, 'properties' | 'players'> & { settings?: RoomSettings },
   map: CompiledMap,
@@ -668,7 +691,9 @@ function walkPath(
   let passedStart = false;
   let tolls = 0;
   const tollNames: string[] = [];
-  for (const idx of path) {
+  // Owners of the chokepoints passed on the way (not the tile stopped on), in the order met.
+  const passTolls = new Map<string, { amount: number; names: string[] }>();
+  path.forEach((idx, i) => {
     pushTrail(player, player.position);
     player.position = idx;
     if (idx === start && collectStart) passedStart = true;
@@ -677,7 +702,14 @@ function walkPath(
       tolls += t.fee ?? 0;
       tollNames.push(t.name);
     }
-  }
+    const owed = i < path.length - 1 ? passTollOwed(state, map, idx, player.id) : null;
+    if (owed && t) {
+      const entry = passTolls.get(owed.ownerId) ?? { amount: 0, names: [] };
+      entry.amount += owed.amount;
+      entry.names.push(t.name);
+      passTolls.set(owed.ownerId, entry);
+    }
+  });
 
   if (passedStart) {
     const startName = map.byId[map.startId]?.name ?? '起点';
@@ -706,6 +738,17 @@ function walkPath(
   if (tolls > 0) {
     const reason = `过路费：${tollNames.join('、')}`;
     chargePlayer(state, player, 'BANK', tolls, reason, 'RESOLVE_LANDING', now);
+  }
+  // One debt at a time: once a toll cannot be paid, the tolls still due on this walk are waived.
+  const owners = [...passTolls.entries()];
+  for (let k = 0; k < owners.length; k++) {
+    if (state.debt) {
+      const waived = owners.slice(k).map(([id]) => getPlayerById(state, id)?.name ?? '地主');
+      addLog(state, 'INFO', `${player.name} 已无力支付，免付给 ${waived.join('、')} 的过路费`, now);
+      break;
+    }
+    const [ownerId, { amount, names }] = owners[k];
+    chargePlayer(state, player, ownerId, amount, `过路费：${names.join('、')}`, 'RESOLVE_LANDING', now);
   }
 }
 
@@ -737,7 +780,7 @@ function walkBack(state: RoomState, map: CompiledMap, player: Player, steps: num
  * otherwise walks straight away.
  */
 function beginDiceMove(state: RoomState, map: CompiledMap, player: Player, steps: number, now: number): void {
-  const options = listMoveOptionsFrom(map, player.position, lastOf(player.trail), steps);
+  const options = listMoveOptions(state, map, player.id, steps);
   if (options.length === 0) {
     state.phase = 'TURN_END';
     addLog(state, 'INFO', `${player.name} 无路可走，原地停留`, now);

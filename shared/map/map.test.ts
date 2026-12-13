@@ -5,7 +5,7 @@ import AjvModule from 'ajv';
 import { describe, expect, it } from 'vitest';
 import { compileMap } from './compile.js';
 import { propertyPrice, propertyRent, transitRent } from './economy.js';
-import { MAP_CARD_EFFECT_KINDS, MAP_TILE_TYPES } from './types.js';
+import { MAP_AREA_KINDS, MAP_CARD_EFFECT_KINDS, MAP_TILE_TYPES } from './types.js';
 import type { MapDef, MapValidationResult } from './types.js';
 import { validateMap } from './validate.js';
 
@@ -90,8 +90,30 @@ describe('sample map: cloud-harbor', () => {
   it('keeps the schema enums in sync with the TypeScript types', () => {
     const schema = readJson('map.schema.json');
     expect(schema.definitions.tileType.enum).toEqual([...MAP_TILE_TYPES]);
+    expect(schema.definitions.area.properties.kind.enum).toEqual([...MAP_AREA_KINDS]);
     const kinds = schema.definitions.effect.oneOf.map((o: { properties: { kind: { const: string } } }) => o.properties.kind.const);
     expect(kinds).toEqual([...MAP_CARD_EFFECT_KINDS]);
+  });
+});
+
+describe('bundled maps', () => {
+  const files = fs.readdirSync(mapsDir).filter((f) => f.endsWith('.map.json'));
+  const schema = readJson('map.schema.json');
+  const validate = new Ajv({ allErrors: true, strict: false }).compile(schema);
+
+  it.each(files)('%s validates with no errors and matches the JSON Schema', (file) => {
+    const raw = readJson(file);
+    const r = validateMap(raw);
+    expect(r.issues.filter((i) => i.severity === 'error')).toEqual([]);
+    expect(validate(raw), JSON.stringify(validate.errors, null, 2)).toBe(true);
+  });
+
+  it('world-tour has its four seas and chokepoint tolls', () => {
+    const r = validateMap(readJson('world-tour.map.json'));
+    expect(r.compiled?.areas.map((a) => a.name)).toEqual(['大西洋', '地中海', '印度洋', '太平洋']);
+    expect(r.compiled?.tiles.filter((t) => t.passToll).map((t) => t.name).sort()).toEqual(
+      ['埃及', '巴拿马', '摩洛哥', '土耳其', '新加坡', '阿曼'].sort()
+    );
   });
 });
 
@@ -152,6 +174,37 @@ describe('validateMap', () => {
       m.tiles.push({ id: 'lonely', type: 'rest', at: [1, 1] });
     });
     expect(codes(r, 'error')).toEqual(['ORPHAN_TILE']);
+  });
+
+  describe('areas', () => {
+    const withAreas = (areas: unknown) => ({ ...baseMap(), areas }) as unknown as MapDef;
+
+    it('compiles a sea in an empty spot, counting it in the bounds', () => {
+      const r = validateMap(withAreas([{ id: 'pond', name: '小池', rect: [1, 1, 1, 1] }, { id: 'far', name: '远方', kind: 'land', rect: [4, 0, 2, 1] }]));
+      expect(r.issues.filter((i) => i.severity === 'error')).toEqual([]);
+      expect(r.compiled?.areas).toEqual([
+        { id: 'pond', name: '小池', kind: 'sea', rect: [1, 1, 1, 1] },
+        { id: 'far', name: '远方', kind: 'land', rect: [4, 0, 2, 1] },
+      ]);
+      expect(r.compiled?.bounds.maxX).toBe(5);
+    });
+
+    it('refuses an area on top of tiles, and a malformed rect', () => {
+      const covering = validateMap(withAreas([{ id: 'sea', name: '海', rect: [0, 0, 2, 2] }]));
+      const issue = covering.issues.find((i) => i.code === 'AREA_OVERLAPS_TILE');
+      expect(issue?.tileIds?.sort()).toEqual(['a', 'g', 'start'].sort());
+      expect(codes(validateMap(withAreas([{ id: 'sea', name: '海', rect: [1, 1, 0, 1] }])), 'error')).toContain('INVALID_AREA_RECT');
+      expect(codes(validateMap(withAreas([{ id: 'sea', rect: [1, 1, 1, 1] }])), 'error')).toContain('MISSING_FIELD');
+    });
+
+    it('warns about overlapping areas and duplicate ids', () => {
+      const r = validateMap(withAreas([
+        { id: 'a1', name: '甲海', rect: [1, 1, 1, 1] },
+        { id: 'a1', name: '乙海', rect: [1, 1, 1, 1] },
+      ]));
+      expect(codes(r, 'warning')).toContain('AREA_OVERLAP');
+      expect(codes(r, 'error')).toContain('DUPLICATE_ID');
+    });
   });
 
   it('flags overlapping coordinates', () => {

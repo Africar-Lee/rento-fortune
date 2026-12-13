@@ -14,6 +14,7 @@ import {
 } from './economy.js';
 import { MAP_FORMAT_VERSION } from './types.js';
 import type {
+  CompiledArea,
   CompiledDistrict,
   CompiledMap,
   CompiledRules,
@@ -156,6 +157,8 @@ export function compileMap(map: MapDef): CompiledMap {
       rent,
       fee,
       amount,
+      passToll: t.type === 'property' && t.passToll ? t.passToll : null,
+      description: t.description?.trim() || null,
     };
   });
 
@@ -172,8 +175,15 @@ export function compileMap(map: MapDef): CompiledMap {
     t.isMerge = flags.merges.has(t.id);
   }
 
-  const xs = tiles.map((t) => t.at[0]);
-  const ys = tiles.map((t) => t.at[1]);
+  const areas: CompiledArea[] = (map.areas ?? []).map((a) => ({
+    id: a.id,
+    name: a.name,
+    kind: a.kind ?? 'sea',
+    rect: [a.rect[0], a.rect[1], a.rect[2], a.rect[3]],
+  }));
+  // Areas sit inside the board, but count them in the bounds in case one reaches past the tiles.
+  const xs = [...tiles.map((t) => t.at[0]), ...areas.flatMap((a) => [a.rect[0], a.rect[0] + a.rect[2] - 1])];
+  const ys = [...tiles.map((t) => t.at[1]), ...areas.flatMap((a) => [a.rect[1], a.rect[1] + a.rect[3] - 1])];
 
   return {
     formatVersion: map.formatVersion ?? MAP_FORMAT_VERSION,
@@ -194,6 +204,7 @@ export function compileMap(map: MapDef): CompiledMap {
       chance: [...(map.decks?.chance ?? [])],
       fate: [...(map.decks?.fate ?? [])],
     },
+    areas,
     bounds: {
       minX: xs.length ? Math.min(...xs) : 0,
       minY: ys.length ? Math.min(...ys) : 0,

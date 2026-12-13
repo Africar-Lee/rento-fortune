@@ -6,6 +6,7 @@ import {
   defaultDecks,
   MAP_FORMAT_VERSION,
   MAP_OWNABLE_TYPES,
+  type MapArea,
   type MapDef,
   type MapDistrict,
   type MapRoute,
@@ -31,6 +32,8 @@ export function coerceForEditor(raw: unknown): MapDef {
     districts: Array.isArray(obj.districts) ? (obj.districts as MapDistrict[]) : [],
     tiles: Array.isArray(obj.tiles) ? (obj.tiles as MapTile[]) : [],
     routes: Array.isArray(obj.routes) ? (obj.routes as MapRoute[]) : [],
+    // Areas are optional: keep a list (even with broken entries, for the issues panel), drop anything else.
+    areas: Array.isArray(obj.areas) ? (obj.areas as MapArea[]) : undefined,
   } as MapDef;
 }
 
@@ -68,6 +71,82 @@ export function normalizeCoords(def: MapDef): MapDef {
   const dy = b.minY < 0 ? -b.minY : 0;
   return produce(def, (d) => {
     for (const t of d.tiles) if (hasCoord(t)) t.at = [t.at[0] + dx, t.at[1] + dy];
+    for (const a of d.areas ?? []) if (isAreaRect(a.rect)) a.rect = [a.rect[0] + dx, a.rect[1] + dy, a.rect[2], a.rect[3]];
+  });
+}
+
+/* ------------------------------- areas ------------------------------- */
+
+export const isAreaRect = (r: unknown): r is [number, number, number, number] =>
+  Array.isArray(r) && r.length === 4 && r.every((n) => Number.isInteger(n)) && r[2] >= 1 && r[3] >= 1;
+
+/**
+ * The biggest empty rectangle inside the tiles' bounds (no tile, no other area), for a new area.
+ * Prefers rectangles enclosed on all four sides, which is where a sea between roads goes.
+ */
+export function suggestAreaRect(def: MapDef): [number, number, number, number] {
+  const b = boundsOf(def);
+  if (!b) return [0, 0, 3, 3];
+  const cols = b.maxX - b.minX + 1;
+  const rows = b.maxY - b.minY + 1;
+  const used = new Set<string>();
+  for (const t of def.tiles) if (hasCoord(t)) used.add(`${t.at[0]},${t.at[1]}`);
+  for (const a of def.areas ?? []) {
+    if (!isAreaRect(a.rect)) continue;
+    for (let y = a.rect[1]; y < a.rect[1] + a.rect[3]; y++) for (let x = a.rect[0]; x < a.rect[0] + a.rect[2]; x++) used.add(`${x},${y}`);
+  }
+  const free = (x: number, y: number) => !used.has(`${x},${y}`);
+  let best: [number, number, number, number] | null = null;
+  let bestScore = 0;
+  for (let y0 = 0; y0 < rows; y0++)
+    for (let x0 = 0; x0 < cols; x0++) {
+      if (!free(b.minX + x0, b.minY + y0)) continue;
+      let maxW = cols - x0;
+      for (let h = 1; y0 + h <= rows; h++) {
+        let w = 0;
+        while (w < maxW && free(b.minX + x0 + w, b.minY + y0 + h - 1)) w++;
+        maxW = w;
+        if (w === 0) break;
+        const x = b.minX + x0;
+        const y = b.minY + y0;
+        const enclosed = x > b.minX && y > b.minY && x + w - 1 < b.maxX && y + h - 1 < b.maxY;
+        const score = w * h * (enclosed ? 2 : 1) * (0.6 + (0.4 * Math.min(w, h)) / Math.max(w, h));
+        if (score > bestScore) {
+          bestScore = score;
+          best = [x, y, w, h];
+        }
+      }
+    }
+  return best ?? [b.maxX + 2, b.minY, 3, 3];
+}
+
+export function addArea(def: MapDef): { def: MapDef; id: string } {
+  const taken = new Set((def.areas ?? []).map((a) => a.id));
+  let n = taken.size + 1;
+  while (taken.has(`sea-${n}`)) n++;
+  const id = `sea-${n}`;
+  const rect = suggestAreaRect(def);
+  return {
+    id,
+    def: produce(def, (d) => {
+      (d.areas ??= []).push({ id, name: '海域', rect });
+    }),
+  };
+}
+
+export function patchArea(def: MapDef, id: string, patch: Partial<MapArea>): MapDef {
+  return produce(def, (d) => {
+    const a = d.areas?.find((x) => x.id === id);
+    if (!a) return;
+    Object.assign(a, patch);
+    if (a.kind === 'sea') delete a.kind;
+  });
+}
+
+export function deleteArea(def: MapDef, id: string): MapDef {
+  return produce(def, (d) => {
+    d.areas = (d.areas ?? []).filter((a) => a.id !== id);
+    if (d.areas.length === 0) delete d.areas;
   });
 }
 
@@ -135,7 +214,10 @@ function retype(def: MapDef, tile: MapTile, type: MapTileType, district?: string
     delete tile.price;
     delete tile.rent;
   }
-  if (type !== 'property') delete tile.houseCost;
+  if (type !== 'property') {
+    delete tile.houseCost;
+    delete tile.passToll;
+  }
   if (type !== 'toll') delete tile.fee;
   if (type !== 'tax') delete tile.amount;
   if (tile.name && AUTO_NAME.test(tile.name)) delete tile.name;
