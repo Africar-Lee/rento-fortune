@@ -34,10 +34,12 @@ function fakeSocket(id: string, account: { id: string; displayName: string } = {
 type RoomPeek = {
   map: LoadedMap;
   customMap?: LoadedMap;
-  state: { settings: { mapId: string }; phase: string; round: number; logs: Array<{ message: string }> };
+  state: { settings: { mapId: string }; phase: string; round: number; logs: Array<{ message: string }>; players: Array<{ cash: number }> };
 };
 const peek = (mgr: RoomManager, code: string) =>
   (mgr as unknown as { rooms: Map<string, RoomPeek> }).rooms.get(code)!;
+/** The idle tests are about who acts, not who wins: a bankruptcy would end the game before the idle limit. */
+const keepSolvent = (room: RoomPeek) => room.state.players.forEach((p) => (p.cash = Math.max(p.cash, 20_000)));
 
 let managers: RoomManager[] = [];
 afterEach(() => {
@@ -228,7 +230,10 @@ describe('room lifecycle', () => {
       expect(mgr.handleIntent(host, { type: 'START_GAME' }).ok).toBe(true);
       const room = peek(mgr, res.roomCode);
       // The human never touches anything again: turn timeouts put them on autopilot.
-      for (let i = 0; i < 4000 && mgr.getRoomCount() === 1; i++) vi.advanceTimersByTime(1000);
+      for (let i = 0; i < 4000 && mgr.getRoomCount() === 1; i++) {
+        keepSolvent(room);
+        vi.advanceTimersByTime(1000);
+      }
       expect(mgr.getRoomCount()).toBe(0);
       expect(room.state.round).toBeGreaterThanOrEqual(IDLE_ROUND_LIMIT);
       expect(room.state.logs.some((l) => l.message.includes('再有 2 回合没人操作'))).toBe(true);
@@ -251,6 +256,7 @@ describe('room lifecycle', () => {
       mgr.handleIntent(host, { type: 'START_GAME' });
       const room = peek(mgr, res.roomCode);
       for (let i = 0; i < 4000 && room.state.round < IDLE_ROUND_LIMIT + 4; i++) {
+        keepSolvent(room);
         mgr.sendChat(host, '我还在');
         vi.advanceTimersByTime(1000);
       }
