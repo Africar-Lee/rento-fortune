@@ -1,10 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Bot, Check, Copy, Crown, Eye, EyeOff, LogOut, Map as MapIcon, Play, UserPlus, Users, X } from 'lucide-react';
 import type { AccountInfo, MapSummary, PublicRoomState, RoomListing, RoomSettingsPatch, RoomVisibility } from '@rento/shared';
 import type { CompiledMap, MapDef } from '@rento/shared/map';
 import { clearTestMap, loadTestMap } from '../lib/testMap';
 import { BUILD_MODE_LABEL, buildRuleText, houseRulesPatch, levelLabel, roomHouseRules, type HouseRules } from '../lib/houseRules';
-import { PLAYER_COLORS, TOKEN_SHAPES, TOKEN_SHAPE_LABELS, districtTint, playerGlyph, type TokenShape } from '../lib/theme';
+import { PLAYER_COLORS, TOKEN_SHAPES, TOKEN_SHAPE_LABELS, districtTint, formatMoney, playerGlyph, type TokenShape } from '../lib/theme';
 import { Btn, PlayerToken, TokenGlyph } from './ui';
 import { MiniMap } from './MiniMap';
 import { Title } from './Title';
@@ -101,6 +101,11 @@ function RuleRow({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/**
+ * A row of mutually exclusive options. The lines are the ink background showing through 3px gaps,
+ * so every option keeps all four edges. When the options do not fit on one line they split
+ * evenly over two, and the last one stretches over any empty cell.
+ */
 function Segmented<T extends string | number | boolean>({
   value,
   options,
@@ -109,33 +114,69 @@ function Segmented<T extends string | number | boolean>({
   compact,
 }: {
   value: T;
-  options: { value: T; label: string }[];
+  options: { value: T; label: string; sub?: string }[];
   onChange: (v: T) => void;
   disabled?: boolean;
   compact?: boolean;
 }) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const measureRef = useRef<HTMLDivElement>(null);
+  const [twoRows, setTwoRows] = useState(false);
+  const labels = options.map((o) => o.label).join('\u0000');
+
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    const measure = measureRef.current;
+    if (!box || !measure) return;
+    // The hidden row holds every label at its natural width: one line fits if it does.
+    const check = () => setTwoRows(options.length > 2 && measure.scrollWidth > box.clientWidth);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [labels, compact]);
+
+  const n = options.length;
+  const cols = twoRows ? Math.ceil(n / 2) : n;
+  const spare = cols * Math.ceil(n / cols) - n;
+  const cell = compact ? 'min-h-[34px] px-1.5 text-[13px]' : 'min-h-[40px] px-2.5 text-sm';
+
   return (
-    <div className="flex flex-wrap border-3 border-ink bg-white" role="radiogroup">
-      {options.map((o, i) => {
-        const on = o.value === value;
-        return (
-          <button
-            key={String(o.value)}
-            type="button"
-            role="radio"
-            aria-checked={on}
-            disabled={disabled}
-            onClick={() => onChange(o.value)}
-            className={`flex-1 font-black disabled:cursor-default ${compact ? 'min-h-[34px] whitespace-nowrap px-1 text-[13px]' : 'min-h-[40px] px-2.5 text-sm'} ${
-              i > 0 ? 'border-l-3 border-ink' : ''
-            } ${
-              on ? 'bg-ink text-brand-yellow' : disabled ? 'bg-white text-ink/50' : 'bg-white hover:bg-paper'
-            }`}
-          >
+    <div className="relative">
+      <div
+        ref={boxRef}
+        role="radiogroup"
+        className="grid gap-[3px] border-3 border-ink bg-ink"
+        style={{ gridTemplateColumns: `repeat(${cols}, minmax(max-content, 1fr))` }}
+      >
+        {options.map((o, i) => {
+          const on = o.value === value;
+          return (
+            <button
+              key={String(o.value)}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              disabled={disabled}
+              onClick={() => onChange(o.value)}
+              style={i === n - 1 && spare > 0 ? { gridColumn: `span ${spare + 1}` } : undefined}
+              className={`flex flex-col items-center justify-center whitespace-nowrap font-black leading-tight disabled:cursor-default ${cell} ${
+                on ? 'bg-ink text-brand-yellow' : disabled ? 'bg-white text-ink/50' : 'bg-white hover:bg-paper'
+              }`}
+            >
+              {o.label}
+              {o.sub && <span className="text-[10px] leading-none">{o.sub}</span>}
+            </button>
+          );
+        })}
+      </div>
+      <div ref={measureRef} aria-hidden className="pointer-events-none invisible absolute left-0 top-0 flex h-0 gap-[3px] overflow-hidden whitespace-nowrap border-x-3 font-black">
+        {options.map((o) => (
+          <span key={String(o.value)} className={`shrink-0 ${cell}`}>
             {o.label}
-          </button>
-        );
-      })}
+          </span>
+        ))}
+      </div>
     </div>
   );
 }
@@ -636,7 +677,7 @@ export function Lobby({
                 value={s.startingCash}
                 disabled={!isHost}
                 onChange={(v) => set({ startingCash: v })}
-                options={[1000, 1500, 2000, 3000].map((v) => ({ value: v, label: `$${v}` }))}
+                options={[1000, 1500, 2000, 3000].map((v) => ({ value: v, label: formatMoney(v) }))}
               />
             </Field>
             <Field label="每回合限时">
@@ -684,14 +725,14 @@ export function Lobby({
 }
 
 /** Off, the map's recommended goal, and a few round numbers around it. */
-function goalOptions(mapGoal: number, current: number): Array<{ value: number; label: string }> {
+function goalOptions(mapGoal: number, current: number): Array<{ value: number; label: string; sub?: string }> {
   const base = mapGoal > 0 ? mapGoal : 4000;
   const values = new Set<number>([base, Math.round((base * 0.75) / 500) * 500, Math.round((base * 1.5) / 500) * 500]);
   if (current > 0) values.add(current);
   const sorted = [...values].filter((v) => v > 0).sort((a, b) => a - b);
   return [
     { value: 0, label: '不设' },
-    ...sorted.map((v) => ({ value: v, label: v === mapGoal ? `$${v.toLocaleString('en-US')} 推荐` : `$${v.toLocaleString('en-US')}` })),
+    ...sorted.map((v) => ({ value: v, label: formatMoney(v), sub: v === mapGoal ? '推荐' : undefined })),
   ];
 }
 
