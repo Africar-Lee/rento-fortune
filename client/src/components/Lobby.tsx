@@ -620,6 +620,14 @@ export function Lobby({
                         {isCustom && (
                           <span className={`px-1 text-[11px] ${on ? 'bg-brand-yellow text-ink' : 'bg-ink text-brand-yellow'}`}>编辑器</span>
                         )}
+                        {!isCustom && (m.origin === 'edited' || m.origin === 'new') && (
+                          <span
+                            className={`px-1 text-[11px] ${on ? 'bg-brand-yellow text-ink' : 'bg-ink text-brand-yellow'}`}
+                            title={m.origin === 'edited' ? '管理员在服务器上调整过这张地图' : '在服务器上新建的地图'}
+                          >
+                            {m.origin === 'edited' ? '已调整' : '新地图'}
+                          </span>
+                        )}
                       </span>
                       <span className="line-clamp-2 text-xs font-bold opacity-80">{m.description}</span>
                       <span className="mt-1 font-mono text-[11px] font-bold">

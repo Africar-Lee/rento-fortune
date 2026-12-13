@@ -9,6 +9,8 @@ import { MapRegistry, resolveMapsDir } from './maps.js';
 import { RoomManager } from './roomManager.js';
 import { AccountStore, resolveDataDir } from './accounts.js';
 import { registerAuthRoutes, socketAuthMiddleware } from './authRoutes.js';
+import { MapStore } from './mapStore.js';
+import { registerMapRoutes } from './mapRoutes.js';
 import { loadTls } from './tls.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -35,6 +37,9 @@ async function bootstrap() {
   const maps = MapRegistry.load(mapsDir);
 
   const dataDir = resolveDataDir();
+  // Maps saved from the editor live in DATA_DIR/maps and replace the repo file of the same id.
+  const mapStore = new MapStore(dataDir);
+  mapStore.loadInto(maps);
   // In production nobody becomes admin just by registering first: the server is public, so a
   // stranger could beat you to it. Set RENTO_ADMIN_USERNAME / RENTO_ADMIN_PASSWORD instead.
   const firstUserBecomesAdmin = process.env.NODE_ENV !== 'production' || process.env.RENTO_FIRST_USER_ADMIN === '1';
@@ -79,6 +84,7 @@ async function bootstrap() {
   // Every socket belongs to a logged-in account (handshake auth.token).
   io.use(socketAuthMiddleware(accounts));
   registerAuthRoutes(fastify, { store: accounts, rooms: roomManager, io });
+  registerMapRoutes(fastify, { maps, store: mapStore, accounts, rooms: roomManager, io });
 
   fastify.get('/healthz', async () => {
     const mem = process.memoryUsage();
@@ -89,17 +95,6 @@ async function bootstrap() {
       rssMB: Math.round(mem.rss / 1024 / 1024),
       heapUsedMB: Math.round(mem.heapUsed / 1024 / 1024),
     };
-  });
-
-  // Map files for the editor: list, and one map's full definition.
-  fastify.get('/api/maps', async () => maps.summaries());
-  fastify.get<{ Params: { id: string } }>('/api/maps/:id', async (req, reply) => {
-    const m = maps.get(req.params.id);
-    if (!m) {
-      reply.code(404);
-      return { error: '地图不存在' };
-    }
-    return m.def;
   });
 
   const clientDist = resolveClientDist();

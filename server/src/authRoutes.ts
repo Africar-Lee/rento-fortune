@@ -65,13 +65,13 @@ export class LoginLimiter {
   }
 }
 
-function bearer(req: FastifyRequest): string | undefined {
+export function bearer(req: FastifyRequest): string | undefined {
   const h = req.headers.authorization;
   if (!h || !h.startsWith('Bearer ')) return undefined;
   return h.slice(7).trim();
 }
 
-function body(req: FastifyRequest): Record<string, unknown> {
+export function body(req: FastifyRequest): Record<string, unknown> {
   return req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
 }
 
@@ -199,6 +199,12 @@ export function registerAuthRoutes(
     const res = store.setRole(admin.id, req.params.id, role);
     if (res.ok) for (const s of socketsOf(req.params.id)) (s.data.account as SocketAccount).role = role;
     return send(reply, res);
+  });
+
+  fastify.post<{ Params: { id: string } }>('/api/admin/users/:id/map-tuner', async (req, reply) => {
+    const admin = requireAdmin(req, reply);
+    if (!admin) return reply;
+    return send(reply, store.setMapTuner(admin.id, req.params.id, body(req).allowed));
   });
 
   fastify.post<{ Params: { id: string } }>('/api/admin/users/:id/password', async (req, reply) => {

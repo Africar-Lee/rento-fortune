@@ -13,6 +13,7 @@ import {
   Play,
   Plus,
   Redo2,
+  Server,
   Spline,
   Undo2,
 } from 'lucide-react';
@@ -24,6 +25,9 @@ import { EditorCanvas, type CanvasActions, type Selection, type Tool } from './E
 import { deriveView, issueRouteIndex, issueSeverityByTile, issueTileIndex } from './derive';
 import { Toggle } from './fields';
 import { ImportModal, TemplateModal } from './modals';
+import { ServerModal, loadBinding, saveBinding, type ServerBinding } from './ServerModal';
+import { api } from '../lib/auth';
+import type { AccountInfo } from '@rento/shared';
 import {
   SINGLETON_TYPES,
   addDistrict,
@@ -82,7 +86,21 @@ export default function EditorApp() {
   const [tab, setTab] = useState<Tab>('tile');
   const [highlightRoute, setHighlightRoute] = useState<string | null>(null);
   const [selectedArea, setSelectedArea] = useState<string | null>(null);
-  const [modal, setModal] = useState<'template' | 'import' | null>(firstVisit ? 'template' : null);
+  const [modal, setModal] = useState<'template' | 'import' | 'server' | null>(firstVisit ? 'template' : null);
+  // The server map this draft was opened from, and who is logged in (for saving back).
+  const [binding, setBindingRaw] = useState<ServerBinding | null>(() => loadBinding());
+  const setBinding = useCallback((b: ServerBinding | null) => {
+    setBindingRaw(b);
+    saveBinding(b);
+  }, []);
+  const [account, setAccount] = useState<AccountInfo | null | undefined>(undefined);
+  useEffect(() => {
+    let alive = true;
+    void api<{ account: AccountInfo }>('/api/auth/me').then((res) => alive && setAccount(res.ok ? res.account : null));
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [fitKey, setFitKey] = useState(0);
   const [focus, setFocus] = useState<{ tileId: string; n: number } | null>(null);
   const [toast, setToast] = useState<{ text: string; n: number } | null>(null);
@@ -275,7 +293,7 @@ export default function EditorApp() {
         >
           地图编辑器
         </a>
-        <span className="max-w-[220px] truncate bg-ink px-2.5 py-1.5 text-sm font-black text-white">{def.name || '未命名'}</span>
+        <span className="min-w-0 max-w-[220px] truncate bg-ink px-2.5 py-1.5 text-sm font-black text-white">{def.name || '未命名'}</span>
         <button
           type="button"
           onClick={() => setTab('issues')}
@@ -287,7 +305,7 @@ export default function EditorApp() {
           {validation.warningCount > 0 ? ` · ${validation.warningCount} 个提醒` : ''}
         </button>
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-2 whitespace-nowrap">
           <IconBtn label="撤销 (⌘Z)" disabled={!canUndo} onClick={undo}>
             <Undo2 className="h-5 w-5" strokeWidth={2.8} />
           </IconBtn>
@@ -295,6 +313,15 @@ export default function EditorApp() {
             <Redo2 className="h-5 w-5" strokeWidth={2.8} />
           </IconBtn>
           <span className="w-2" />
+          <Btn
+            size="sm"
+            title="打开服务器上的地图；管理员和获得「地图调参」授权的人可以把改动保存回服务器"
+            onClick={() => setModal('server')}
+            className={binding?.id === def.id ? 'bg-brand-lime' : ''}
+          >
+            <Server className="h-4 w-4" strokeWidth={2.6} />
+            服务器
+          </Btn>
           <Btn size="sm" onClick={() => setModal('template')}>
             <FilePlus2 className="h-4 w-4" strokeWidth={2.6} />
             新建
@@ -317,7 +344,7 @@ export default function EditorApp() {
             onClick={() => void copy(buildAiPrompt(def, validation.issues), '提示词已复制：粘给 AI，在【我的要求】处写你想要的改动，再把回复粘回「导入」')}
           >
             <Bot className="h-4 w-4" strokeWidth={2.6} />
-            复制给 AI 的提示
+            AI 提示
           </Btn>
           <span className="w-2" />
           <Btn
@@ -514,6 +541,24 @@ export default function EditorApp() {
 
       {modal === 'template' && <TemplateModal onClose={() => setModal(null)} onPick={(m) => loadMap(m, `已换成「${m.name}」，可以撤销`)} />}
       {modal === 'import' && <ImportModal onClose={() => setModal(null)} onImport={(m) => loadMap(m, `已导入「${m.name}」`)} />}
+      {modal === 'server' && (
+        <ServerModal
+          def={def}
+          errorCount={errorCount}
+          account={account}
+          binding={binding}
+          onClose={() => setModal(null)}
+          onOpen={(m, b, name) => {
+            loadMap(m, `已打开服务器上的「${name}」，改完点「服务器」保存`);
+            setBinding(b);
+          }}
+          onSaved={(b, saved, note) => {
+            if (saved.id !== def.id) apply(() => saved);
+            setBinding(b);
+            say(note);
+          }}
+        />
+      )}
 
       <div className="pointer-events-none fixed inset-x-0 bottom-6 z-[70] flex justify-center">
         <AnimatePresence>

@@ -55,6 +55,7 @@ pm2 startup
 - `RENTO_DEFAULT_MAP`：新房间默认使用的地图 id，默认 `china-tour`（新手图）。
 - `GET /api/maps`、`GET /api/maps/:id`：地图列表和单张地图 JSON，供地图编辑器读取（下面 Nginx 示例的 `location /` 已覆盖）。
 - 玩家可以在开房时上传自定义地图（编辑器的「试玩」），服务器会校验并限制大小（300,000 字符、400 格），只在该房间内使用，不写盘。
+- 管理员（和被授权「地图调参」的玩家）可以在编辑器里把地图保存到服务器，存在 `DATA_DIR/maps/`（和账号在同一个卷里，重新部署不会丢）。同 id 时优先用这里保存的版本，仓库里的 `maps/` 文件不会被改写；想回到仓库版本，在编辑器里点「恢复原版」，或删掉 `DATA_DIR/maps/<id>.json` 后重启。
 - `/healthz` 返回的 `maps` 字段是已加载的地图数量。
 
 ---
@@ -69,13 +70,14 @@ pm2 startup
   - 生产环境（`NODE_ENV=production`）**不会**把第一个注册的人设为管理员：服务器在公网上，别人可能抢先注册。没配管理员时，启动日志会提醒。确实需要「先注册者当管理员」时，可以临时设 `RENTO_FIRST_USER_ADMIN=1`。
 - **本地开发**：服务器上第一个注册的账号自动成为管理员，并直接登录。
 - **管理页** `/admin`：审核注册、停用/启用、重置密码（管理员自己输入一个临时密码）、设为/取消管理员、删除账号，以及查看和关闭所有房间（含私密房间）。不能对自己操作，也不能去掉最后一个管理员。
-- **数据位置**：账号和登录会话存在 `DATA_DIR/accounts.json`（原子写入）。`DATA_DIR` 默认是启动目录下的 `data/`（已加入 `.gitignore`）；Docker 里是 `/app/data`，挂在命名卷 `rento-data` 上。生产环境用 `deploy/docker-compose.prod.yml` 时卷名是 `deploy_rento-data`（`docker volume ls | grep rento-data` 可查）。CI 用 `rsync --delete` 同步 `/opt/rento-fortune`，数据不在那个目录里，重新部署不会丢账号。
+- **数据位置**：账号和登录会话存在 `DATA_DIR/accounts.json`，编辑器保存的地图在 `DATA_DIR/maps/`（都是原子写入）。`DATA_DIR` 默认是启动目录下的 `data/`（已加入 `.gitignore`）；Docker 里是 `/app/data`，挂在命名卷 `rento-data` 上。生产环境用 `deploy/docker-compose.prod.yml` 时卷名是 `deploy_rento-data`（`docker volume ls | grep rento-data` 可查）。CI 用 `rsync --delete` 同步 `/opt/rento-fortune`，数据不在那个目录里，重新部署不会丢账号。
 - **备份与恢复**：
   ```bash
-  docker cp rento-fortune:/app/data/accounts.json ./accounts-$(date +%F).json   # 备份
-  docker cp ./accounts-2026-01-01.json rento-fortune:/app/data/accounts.json && docker restart rento-fortune   # 恢复
+  docker cp rento-fortune:/app/data/accounts.json ./accounts-$(date +%F).json   # 备份账号
+  docker cp ./accounts-2026-01-01.json rento-fortune:/app/data/accounts.json && docker restart rento-fortune   # 恢复账号
+  docker cp rento-fortune:/app/data/maps ./maps-$(date +%F)   # 备份服务器上保存的地图（含历史版本）
   ```
-  PM2 部署直接复制 `data/accounts.json`。文件里只有密码的 scrypt 哈希和会话 token 的 sha256，没有明文，但仍应当作敏感文件保管。
+  PM2 部署直接复制 `data/accounts.json` 和 `data/maps/`。文件里只有密码的 scrypt 哈希和会话 token 的 sha256，没有明文，但仍应当作敏感文件保管。
 - **HTTPS**：没配 HTTPS 时，密码和登录凭证在网络上是明文，同一 Wi‑Fi 或线路上的人能截获。最简单的做法是在 3001 端口上用自签证书，步骤见 [deploy/HTTPS-SELF-SIGNED.md](./deploy/HTTPS-SELF-SIGNED.md)。服务器发现 `/opt/rento-certs` 里有证书就自动改走 HTTPS，没有就照旧走 HTTP。
 - 登录有效期 30 天；改密码、管理员重置密码或停用账号会让该账号其他设备上的登录失效。同一 IP 或用户名 10 分钟内输错 8 次会被暂时拦住。
 

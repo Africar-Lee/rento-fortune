@@ -8,6 +8,7 @@ import { propertyPrice, propertyRent, transitRent } from './economy.js';
 import { MAP_AREA_KINDS, MAP_CARD_EFFECT_KINDS, MAP_TILE_TYPES } from './types.js';
 import type { MapDef, MapValidationResult } from './types.js';
 import { validateMap } from './validate.js';
+import { structuralChange } from './tuning.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const mapsDir = path.resolve(here, '../../maps');
@@ -114,6 +115,35 @@ describe('bundled maps', () => {
     expect(r.compiled?.tiles.filter((t) => t.passToll).map((t) => t.name).sort()).toEqual(
       ['埃及', '巴拿马', '摩洛哥', '土耳其', '新加坡', '阿曼'].sort()
     );
+  });
+});
+
+describe('structuralChange', () => {
+  it('allows numbers, rules and card wording, and names the first structural change', () => {
+    const before = baseMap();
+    const tuned = structuredClone(before);
+    tuned.rules = { startCash: 999, houseRules: { buildMode: 'both' } };
+    tuned.tiles[1].price = 77;
+    tuned.tiles[1].passToll = 20;
+    tuned.districts[1].tier = 7;
+    tuned.decks!.chance![0] = { ...tuned.decks!.chance![0], text: '领 $80。', effect: { kind: 'gain', amount: 80 } };
+    expect(structuralChange(before, tuned)).toBeNull();
+
+    const moved = structuredClone(before);
+    moved.tiles[2].at = [5, 5];
+    expect(structuralChange(before, moved)).toBe('格子「乙」的坐标');
+
+    const added = structuredClone(before);
+    added.tiles.push({ id: 'new', type: 'rest', at: [3, 3] });
+    expect(structuralChange(before, added)).toContain('格子');
+
+    const rerouted = structuredClone(before);
+    rerouted.routes[0].loop = false;
+    expect(structuralChange(before, rerouted)).toContain('路线');
+
+    const retitled = structuredClone(before);
+    retitled.decks!.chance![0].title = '新标题';
+    expect(structuralChange(before, retitled)).toBe('卡牌「新标题」的标题');
   });
 });
 

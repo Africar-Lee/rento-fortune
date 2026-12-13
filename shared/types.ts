@@ -195,6 +195,28 @@ export interface AccountInfo {
   status: AccountStatus;
   createdAt: number;
   lastLoginAt: number | null;
+  /** May save tuned numbers of server maps (admins always may, and may change everything). */
+  canTuneMaps?: boolean;
+}
+
+/** What an account may do with server maps: everything, numbers only, or nothing. */
+export type MapAccess = 'full' | 'tune' | null;
+
+export function mapAccessOf(account: Pick<AccountInfo, 'role' | 'canTuneMaps'> | null | undefined): MapAccess {
+  if (!account) return null;
+  if (account.role === 'admin') return 'full';
+  return account.canTuneMaps ? 'tune' : null;
+}
+
+/** Where a server map comes from: a repo file as shipped, a repo file saved over on the server, or a map made on the server. */
+export type MapOrigin = 'builtin' | 'edited' | 'new';
+
+/** A saved version of a server map. */
+export interface MapVersionInfo {
+  version: string;
+  savedAt: number;
+  savedBy: string;
+  note: string;
 }
 
 /** What room:update_settings and room:create accept: any settings, with house rules as a patch. */
@@ -208,6 +230,7 @@ export interface MapSummary {
   tileCount: number;
   districtCount: number;
   junctionCount: number;
+  origin?: MapOrigin;
 }
 
 export interface MoveOption {

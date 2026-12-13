@@ -58,6 +58,7 @@ function publicInfo(a: StoredAccount): AccountInfo {
     status: a.status,
     createdAt: a.createdAt,
     lastLoginAt: a.lastLoginAt,
+    canTuneMaps: Boolean(a.canTuneMaps),
   };
 }
 
@@ -301,6 +302,17 @@ export class AccountStore {
     const g = this.guard(actorId, userId, role === 'user');
     if (!g.ok) return g;
     g.account.role = role;
+    this.save();
+    return { ok: true, account: publicInfo(g.account) };
+  }
+
+  /** Lets a player save tuned numbers of server maps (admins can anyway). */
+  setMapTuner(actorId: string, userId: string, allowed: unknown): Result<{ account: AccountInfo }> {
+    if (typeof allowed !== 'boolean') return { ok: false, error: '要写明授权还是收回', status: 400 };
+    const g = this.guard(actorId, userId, false);
+    if (!g.ok) return g;
+    if (allowed) g.account.canTuneMaps = true;
+    else delete g.account.canTuneMaps;
     this.save();
     return { ok: true, account: publicInfo(g.account) };
   }

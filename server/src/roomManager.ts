@@ -309,6 +309,34 @@ export class RoomManager {
     socket.emit('chat:history', room.chats);
   }
 
+  /**
+   * A map was saved, restored or deleted on the server. Rooms still waiting on it take the new
+   * version (or the default map when it is gone); games in progress keep the map object they
+   * started with, so nobody's game changes under them. Returns how many rooms switched.
+   */
+  refreshMap(mapId: string, message: (room: { mapName: string; gone: boolean }) => string): number {
+    let switched = 0;
+    for (const room of this.rooms.values()) {
+      if (room.state.phase !== 'WAITING') continue;
+      if (room.map.compiled.id !== mapId || room.map === room.customMap) continue;
+      const next = this.maps.get(mapId) ?? this.maps.getDefault();
+      if (next === room.map) continue;
+      const gone = next.compiled.id !== mapId;
+      switchRoomMap(room.state, next.compiled, room.map.compiled);
+      room.map = next;
+      room.state.logs.push({
+        id: genId('log'),
+        timestamp: Date.now(),
+        type: 'INFO',
+        message: message({ mapName: gone ? next.compiled.name : room.map.compiled.name, gone }),
+      });
+      this.emitMap(room);
+      this.broadcastState(room);
+      switched += 1;
+    }
+    return switched;
+  }
+
   /** Sends the room's map definition (clients compile it themselves). */
   private emitMap(room: ManagedRoom, socketId?: string): void {
     const target = socketId ? this.io.to(socketId) : this.io.to(room.state.roomCode);
