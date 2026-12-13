@@ -3,6 +3,7 @@ import { io, type Socket } from 'socket.io-client';
 import type {
   ChatMessage,
   ClientIntent,
+  HeldSeat,
   MapSummary,
   PublicRoomState,
   RoomListing,
@@ -73,6 +74,10 @@ export function useSocket(token: string, accountId: string, onAuthLost: (reason:
   const [closedReason, setClosedReason] = useState<string | null>(null);
   /** Last measured round trip to the server, null while unknown or disconnected. */
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
+  /** Seats the account holds in rooms this page is not in; the lobby offers to go back. */
+  const [heldSeats, setHeldSeats] = useState<HeldSeat[]>([]);
+  /** The room this page shows, for going back to it after a reconnect (see tryReconnect). */
+  const roomCodeRef = useRef<string | null>(null);
 
   useEffect(() => {
     const socket = io({
@@ -88,11 +93,39 @@ export function useSocket(token: string, accountId: string, onAuthLost: (reason:
     });
     socketRef.current = socket;
 
+    const refreshHeldSeats = () => {
+      socket.timeout(REQUEST_TIMEOUT_MS).emit('seats:held', (err: Error | null, seats: HeldSeat[]) => {
+        if (!err) setHeldSeats(Array.isArray(seats) ? seats : []);
+      });
+    };
+
+    const leaveShownRoom = (reason?: string) => {
+      saveSession(null);
+      roomCodeRef.current = null;
+      setRoomState(null);
+      setMapDef(null);
+      if (reason) setError(reason);
+    };
+
     const tryReconnect = () => {
-      const saved = loadSession();
-      if (!saved) return;
-      if (saved.accountId && saved.accountId !== accountId) {
+      let saved = loadSession();
+      if (saved?.accountId && saved.accountId !== accountId) {
         saveSession(null);
+        saved = null;
+      }
+      if (!saved) {
+        // No saved seat (another tab of this browser took it over and then lost it, which clears
+        // the shared storage), yet this page still shows a room: go back to it by its code. The
+        // server finds the account's seat there and takes it over from any stale connection.
+        const code = roomCodeRef.current;
+        if (!code) return;
+        setReconnecting(true);
+        socket.timeout(REQUEST_TIMEOUT_MS).emit('room:join', { roomCode: code }, (err: Error | null, res: Ack) => {
+          setReconnecting(false);
+          if (err) return;
+          if (res?.ok && res.roomCode && res.playerToken) saveSession({ roomCode: res.roomCode, playerToken: res.playerToken, accountId });
+          else leaveShownRoom(res?.error);
+        });
         return;
       }
       setReconnecting(true);
@@ -103,12 +136,7 @@ export function useSocket(token: string, accountId: string, onAuthLost: (reason:
           setReconnecting(false);
           // No answer in time: keep the session; the room state arrives if it worked.
           if (err) return;
-          if (!res?.ok) {
-            saveSession(null);
-            setRoomState(null);
-            setMapDef(null);
-            if (res?.error) setError(res.error);
-          }
+          if (!res?.ok) leaveShownRoom(res?.error);
         }
       );
     };
@@ -125,6 +153,7 @@ export function useSocket(token: string, accountId: string, onAuthLost: (reason:
     socket.on('connect', () => {
       setConnected(true);
       tryReconnect();
+      refreshHeldSeats();
       ping();
     });
 
@@ -160,17 +189,22 @@ export function useSocket(token: string, accountId: string, onAuthLost: (reason:
 
     socket.on('rooms:list', (list: RoomListing[]) => {
       setRoomList(Array.isArray(list) ? list : []);
+      // Rooms changed somewhere: a seat held elsewhere may have freed up, ended or closed.
+      if (!roomCodeRef.current) refreshHeldSeats();
     });
 
     socket.on('room:closed', (payload: { reason?: string }) => {
       saveSession(null);
+      roomCodeRef.current = null;
       setRoomState(null);
       setMapDef(null);
       setChats([]);
       setClosedReason(payload?.reason ?? '房间已关闭');
+      refreshHeldSeats();
     });
 
     socket.on('room:state', (nextState: PublicRoomState) => {
+      roomCodeRef.current = nextState?.roomCode ?? null;
       setRoomState(nextState);
     });
 
@@ -192,10 +226,12 @@ export function useSocket(token: string, accountId: string, onAuthLost: (reason:
 
     socket.on('room:kicked', (payload: { reason?: string }) => {
       saveSession(null);
+      roomCodeRef.current = null;
       setRoomState(null);
       setMapDef(null);
       setChats([]);
       setError(payload?.reason ?? '你已被移出房间');
+      refreshHeldSeats();
     });
 
     return () => {
@@ -279,6 +315,7 @@ export function useSocket(token: string, accountId: string, onAuthLost: (reason:
   const leaveRoom = useCallback(() => {
     socketRef.current?.emit('room:leave');
     saveSession(null);
+    roomCodeRef.current = null;
     setRoomState(null);
     setMapDef(null);
     setChats([]);
@@ -341,6 +378,7 @@ export function useSocket(token: string, accountId: string, onAuthLost: (reason:
     compiled,
     mapSummaries,
     roomList,
+    heldSeats,
     closedReason,
     clearClosedReason,
     chats,

@@ -139,6 +139,11 @@ async function bootstrap() {
     socket.on('rooms:list', (ack?: (res: unknown) => void) => {
       ack?.(roomManager.listRooms());
     });
+    // Seats the account holds elsewhere (another tab or device, a dead line, or a room it left):
+    // the lobby offers to go back, which takes the seat over.
+    socket.on('seats:held', (ack?: (res: unknown) => void) => {
+      ack?.(roomManager.heldSeats(socket));
+    });
 
     socket.on(
       'room:create',

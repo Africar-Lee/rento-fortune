@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
-import type { ClientIntent, PublicPlayer, PublicRoomState, TradeDraft } from '@rento/shared';
+import type { ClientIntent, PublicPlayer, PublicRoomState, TradeDraft, TradeOffer, TradeTerms } from '@rento/shared';
 import type { CompiledMap } from '@rento/shared/map';
 import { formatMoney } from '../lib/theme';
 import { districtColor, districtHasHouses, ownedTileIndices } from '../lib/rules';
@@ -12,6 +12,65 @@ interface TradeModalProps {
   isCreateOpen: boolean;
   onCloseCreate: () => void;
   onIntent: (intent: ClientIntent) => Promise<boolean>;
+}
+
+/**
+ * Every round of the trade so far, oldest first, the current offer last: both sides can see what
+ * was offered before while they answer or write a counter-offer.
+ */
+function TradeHistory({ trade, state, map, meId }: { trade: TradeOffer; state: PublicRoomState; map: CompiledMap; meId: string }) {
+  const rounds: TradeTerms[] = [...(trade.history ?? []), trade];
+  if (rounds.length < 2) return null;
+  const items = (cash: number, props: number[], jail: number, none: string) => {
+    const out = [
+      ...(cash > 0 ? [<span key="cash" className="font-mono">{formatMoney(cash)}</span>] : []),
+      ...props.map((idx) => {
+        const t = map.tiles[idx];
+        return (
+          <span key={idx} className="inline-flex items-center gap-1">
+            <span className="h-2.5 w-2.5 shrink-0 border-2 border-ink" style={{ background: (t && districtColor(map, t)) ?? '#fff' }} aria-hidden="true" />
+            {t?.name ?? `#${idx}`}
+          </span>
+        );
+      }),
+      ...(jail > 0 ? [<span key="jail">出狱卡×{jail}</span>] : []),
+    ];
+    return out.length ? out : [<span key="none" className="opacity-60">{none}</span>];
+  };
+  return (
+    <section aria-label="出价记录" className="mt-3">
+      <div className="mb-1.5 text-sm font-black">出价记录</div>
+      <ol className="flex flex-col gap-1.5">
+        {rounds.map((r) => {
+          const who = state.players.find((p) => p.id === r.proposerId);
+          const current = r.round === trade.round;
+          return (
+            <li
+              key={r.round}
+              className={`grid grid-cols-[auto_1fr] items-start gap-x-2.5 gap-y-1 border-2 border-ink px-2.5 py-1.5 text-sm font-bold ${
+                current ? 'bg-brand-yellow' : 'bg-white'
+              }`}
+            >
+              <span className="row-span-2 flex items-center gap-1.5 whitespace-nowrap font-black">
+                <span className="bg-ink px-1.5 py-0.5 font-mono text-[11px] text-white">第 {r.round} 轮</span>
+                {who && <PlayerToken player={who} size={18} />}
+                {r.proposerId === meId ? '你' : who?.name}
+                {current && <span className="text-[11px]">（当前）</span>}
+              </span>
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span className="text-[11px] font-black opacity-70">给</span>
+                {items(r.offerCash, r.offerProperties, r.offerJailCards, '不给东西')}
+              </span>
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span className="text-[11px] font-black opacity-70">要</span>
+                {items(r.requestCash, r.requestProperties, r.requestJailCards, '不要东西')}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
 }
 
 export function TradeModal({ state, map, isCreateOpen, onCloseCreate, onIntent }: TradeModalProps) {
@@ -115,6 +174,7 @@ export function TradeModal({ state, map, isCreateOpen, onCloseCreate, onIntent }
           {side(proposer, active.offerCash, active.offerJailCards, active.offerProperties)}
           {side(responder, active.requestCash, active.requestJailCards, active.requestProperties)}
         </div>
+        <TradeHistory trade={active} state={state} map={map} meId={me.id} />
         {!amResponder && <p className="mt-3 text-sm font-black">等 {responder?.name} 回应。</p>}
       </Modal>
     );
@@ -259,6 +319,7 @@ export function TradeModal({ state, map, isCreateOpen, onCloseCreate, onIntent }
         {column(me, '你给出', offerCash, setOfferCash, offerJail, setOfferJail, offerProps, setOfferProps)}
         {column(partner, `你想要 ${partner.name} 的`, requestCash, setRequestCash, requestJail, setRequestJail, requestProps, setRequestProps)}
       </div>
+      {counterMode && active && <TradeHistory trade={active} state={state} map={map} meId={me.id} />}
     </Modal>
   );
 }

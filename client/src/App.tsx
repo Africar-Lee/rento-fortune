@@ -75,6 +75,7 @@ function LiveApp({
     compiled,
     mapSummaries,
     roomList,
+    heldSeats,
     closedReason,
     clearClosedReason,
     chats,
@@ -129,6 +130,7 @@ function LiveApp({
           map={compiled}
           mapSummaries={mapSummaries}
           roomList={roomList}
+          heldSeats={heldSeats}
           connected={connected}
           onLogout={() => onLogout()}
           onAccountChange={onAccountChange}

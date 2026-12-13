@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Bot, Check, Copy, Crown, Eye, EyeOff, LogOut, Map as MapIcon, Play, UserPlus, Users, X } from 'lucide-react';
-import type { AccountInfo, MapSummary, PublicRoomState, RoomListing, RoomSettingsPatch, RoomVisibility } from '@rento/shared';
+import type { AccountInfo, HeldSeat, MapSummary, PublicRoomState, RoomListing, RoomSettingsPatch, RoomVisibility } from '@rento/shared';
 import type { CompiledMap, MapDef } from '@rento/shared/map';
 import { clearTestMap, loadTestMap } from '../lib/testMap';
 import { BUILD_MODE_LABEL, buildRuleText, houseRulesPatch, levelLabel, roomHouseRules, type HouseRules } from '../lib/houseRules';
@@ -24,6 +24,8 @@ interface LobbyProps {
   map: CompiledMap | null;
   mapSummaries: MapSummary[];
   roomList: RoomListing[];
+  /** Seats the account holds in other rooms (another tab or device, autopilot, or left). */
+  heldSeats: HeldSeat[];
   connected: boolean;
   onCreateRoom: (payload: TokenPayload & { settings?: RoomSettingsPatch; customMap?: MapDef }) => Promise<boolean>;
   onJoinRoom: (payload: TokenPayload & { roomCode: string }) => Promise<boolean>;
@@ -38,8 +40,22 @@ interface LobbyProps {
 
 const PHASE_LABEL: Record<RoomListing['phase'], string> = { WAITING: '等待中', PLAYING: '进行中', GAME_OVER: '已结束' };
 
+/** What is going on with a seat the account holds elsewhere, for the lobby banner. */
+function heldSeatStatus(seat: HeldSeat): { title: string; hint: string } {
+  if (seat.phase === 'WAITING') {
+    return {
+      title: `「${seat.roomName}」还在等人`,
+      hint: seat.elsewhere ? '你在另一个页面或设备上开着它；回到房间会把座位接到这里。' : '你的座位还留着。',
+    };
+  }
+  const where = `「${seat.roomName}」第 ${seat.round} 回合`;
+  if (seat.elsewhere) return { title: `${where}，在另一个页面或设备上开着`, hint: '回到对局会把座位接到这里，另一处会下线。' };
+  if (seat.autoPilot) return { title: `${where}，托管正在替你打`, hint: seat.left ? '你离开了这局，座位还在。回到对局立刻接回。' : '回到对局立刻接回托管。' };
+  return { title: `${where}，你的座位空着`, hint: '回到对局接着打。' };
+}
+
 /** One row of the public room list. */
-function RoomRow({ room, disabled, onJoin }: { room: RoomListing; disabled: boolean; onJoin: () => void }) {
+function RoomRow({ room, held, disabled, onJoin }: { room: RoomListing; held?: HeldSeat; disabled: boolean; onJoin: () => void }) {
   const seated = room.humans + room.ai;
   const full = seated >= room.maxPlayers;
   const canJoin = room.phase === 'WAITING' && !full;
@@ -67,7 +83,11 @@ function RoomRow({ room, disabled, onJoin }: { room: RoomListing; disabled: bool
           <span className="font-mono text-ink/60">{room.roomCode}</span>
         </div>
       </div>
-      {canJoin ? (
+      {held && room.phase !== 'GAME_OVER' ? (
+        <Btn tone="pink" size="sm" disabled={disabled} onClick={onJoin} aria-label={`回到 ${room.name}`}>
+          {room.phase === 'WAITING' ? '回到房间' : '回到对局'}
+        </Btn>
+      ) : canJoin ? (
         <Btn tone="yellow" size="sm" disabled={disabled} onClick={onJoin} aria-label={`加入 ${room.name}`}>
           加入
         </Btn>
@@ -187,6 +207,7 @@ export function Lobby({
   map,
   mapSummaries,
   roomList,
+  heldSeats,
   connected,
   onCreateRoom,
   onJoinRoom,
@@ -290,6 +311,24 @@ export function Lobby({
             <AccountMenu account={account} onLogout={onLogout} onAccountChange={onAccountChange} />
           </div>
         </header>
+
+        {heldSeats
+          .filter((seat) => seat.phase !== 'GAME_OVER')
+          .map((seat) => {
+            const { title, hint } = heldSeatStatus(seat);
+            return (
+              <div key={seat.roomCode} role="status" className="flex items-center gap-3 border-4 border-ink bg-brand-lime p-3 shadow-hard-lg">
+                <div className="min-w-0 flex-1">
+                  <div className="font-mono text-[11px] font-bold">你还在这局里 · 房间码 {seat.roomCode}</div>
+                  <div className="truncate text-lg font-black leading-tight">{title}</div>
+                  <div className="text-xs font-bold">{hint}</div>
+                </div>
+                <Btn tone="pink" disabled={!connected || busy} onClick={() => join(seat.roomCode)} className="shrink-0">
+                  {seat.phase === 'WAITING' ? '回到房间' : '回到对局'}
+                </Btn>
+              </div>
+            );
+          })}
 
         {testMap && (
           <div className="flex items-center gap-3 border-4 border-ink bg-brand-yellow p-3 shadow-hard-lg">
@@ -428,7 +467,13 @@ export function Lobby({
             ) : (
               <ul className="flex flex-col gap-3 overflow-y-auto p-4" aria-label="公开房间">
                 {roomList.map((r) => (
-                  <RoomRow key={r.roomCode} room={r} disabled={!connected || busy} onJoin={() => join(r.roomCode)} />
+                  <RoomRow
+                    key={r.roomCode}
+                    room={r}
+                    held={heldSeats.find((seat) => seat.roomCode === r.roomCode)}
+                    disabled={!connected || busy}
+                    onJoin={() => join(r.roomCode)}
+                  />
                 ))}
               </ul>
             )}

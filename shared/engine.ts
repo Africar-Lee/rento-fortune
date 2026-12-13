@@ -13,6 +13,7 @@ import type {
   RoomSettingsPatch,
   RoomState,
   TradeDraft,
+  TradeTerms,
 } from './types.js';
 
 export interface EngineDeps {
@@ -1185,6 +1186,35 @@ function finalizeAuction(state: RoomState, map: CompiledMap, now: number): void 
   refreshTurnTimer(state, now);
 }
 
+/** One side of a trade for the log: 「$200 + 【北京】 + 出狱卡×1」. */
+function tradeSide(map: CompiledMap, cash: number, properties: number[], jailCards: number): string {
+  const parts: string[] = [];
+  if (cash > 0) parts.push(`$${cash}`);
+  for (const idx of properties) parts.push(`【${map.tiles[idx]?.name ?? `#${idx}`}】`);
+  if (jailCards > 0) parts.push(`出狱卡×${jailCards}`);
+  return parts.join(' + ');
+}
+
+/** What a round of a trade offers, for the log: 「给 $200，要 【上海】」. */
+export function describeTradeTerms(map: CompiledMap, t: Omit<TradeTerms, 'round' | 'proposerId'>): string {
+  const give = tradeSide(map, t.offerCash, t.offerProperties, t.offerJailCards) || '不给东西';
+  const want = tradeSide(map, t.requestCash, t.requestProperties, t.requestJailCards) || '不要东西';
+  return `给 ${give}，要 ${want}`;
+}
+
+function termsOf(trade: TradeTerms): TradeTerms {
+  return {
+    round: trade.round,
+    proposerId: trade.proposerId,
+    offerCash: trade.offerCash,
+    offerProperties: [...trade.offerProperties],
+    offerJailCards: trade.offerJailCards,
+    requestCash: trade.requestCash,
+    requestProperties: [...trade.requestProperties],
+    requestJailCards: trade.requestJailCards,
+  };
+}
+
 function validateTradeDraft(state: RoomState, map: CompiledMap, proposer: Player, draft: TradeDraft): string | null {
   const responder = getPlayerById(state, draft.responderId);
   if (!responder || responder.bankrupt) return '交易对象无效或已破产';
@@ -1735,12 +1765,13 @@ export function applyIntent(
         requestProperties: [...intent.draft.requestProperties],
         requestJailCards: intent.draft.requestJailCards,
         round: 1,
+        history: [],
         returnPhase: state.phase,
         returnPendingAction: state.pendingAction,
       };
       state.phase = 'TRADING';
       state.tradeProposalsThisTurn = (state.tradeProposalsThisTurn ?? 0) + 1;
-      addLog(state, 'TRADE', `${actor.name} 向 ${responder.name} 发起了交易提案`, now);
+      addLog(state, 'TRADE', `${actor.name} 向 ${responder.name} 提议交易：${describeTradeTerms(map, state.trade)}`, now);
       refreshTurnTimer(state, now);
       return succeed();
     }
@@ -1772,7 +1803,9 @@ export function applyIntent(
       for (const idx of trade.offerProperties) state.properties[idx].ownerId = responder.id;
       for (const idx of trade.requestProperties) state.properties[idx].ownerId = proposer.id;
 
-      addLog(state, 'TRADE', `${responder.name} 接受了 ${proposer.name} 的交易协议！`, now);
+      const give = tradeSide(map, trade.offerCash, trade.offerProperties, trade.offerJailCards) || '什么也没给';
+      const get = tradeSide(map, trade.requestCash, trade.requestProperties, trade.requestJailCards) || '什么也没要';
+      addLog(state, 'TRADE', `${responder.name} 接受了 ${proposer.name} 的报价，成交：${proposer.name} 给出 ${give}，换来 ${get}`, now);
       state.phase = trade.returnPhase;
       state.pendingAction = trade.returnPendingAction;
       state.trade = null;
@@ -1815,8 +1848,9 @@ export function applyIntent(
         requestProperties: [...intent.draft.requestProperties],
         requestJailCards: intent.draft.requestJailCards,
         round: trade.round + 1,
+        history: [...(trade.history ?? []), termsOf(trade)],
       };
-      addLog(state, 'TRADE', `${actor.name} 向 ${nextResponder.name} 发起了第 ${state.trade.round} 轮反报价`, now);
+      addLog(state, 'TRADE', `${actor.name} 还价（第 ${state.trade.round} 轮）：${describeTradeTerms(map, state.trade)}`, now);
       refreshTurnTimer(state, now);
       return succeed();
     }

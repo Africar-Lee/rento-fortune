@@ -324,6 +324,78 @@ describe('room lifecycle', () => {
     expect(mgr.resumeSeat(sameAccount('s5'))).toBeNull(); // left on purpose
   });
 
+  it('lets the account take its seat over from a connection that still holds it, and lists it as held', () => {
+    const { mgr, sent } = setup();
+    const host = fakeSocket('s1');
+    const res = mgr.createRoom(host, {});
+    if (!res.ok) throw new Error(res.error);
+    // A friend stays in the game, so the room lives on when the host leaves it.
+    expect(mgr.joinRoom(fakeSocket('f1'), { roomCode: res.roomCode }).ok).toBe(true);
+    mgr.handleIntent(host, { type: 'START_GAME' });
+    const sameAccount = (id: string) => fakeSocket(id, { id: 'acc-s1', displayName: '玩家s1' });
+
+    // Another device while s1 still holds the seat (or its dead line is not noticed yet).
+    const phone = sameAccount('s2');
+    expect(mgr.resumeSeat(phone)).toBeNull();
+    expect(mgr.heldSeats(phone)).toEqual([
+      expect.objectContaining({ roomCode: res.roomCode, phase: 'PLAYING', elsewhere: true, left: false }),
+    ]);
+    expect(mgr.heldSeats(fakeSocket('s9'))).toEqual([]); // another account holds nothing here
+
+    // Going back to the room takes the seat over and drops the old connection.
+    expect(mgr.joinRoom(phone, { roomCode: res.roomCode }).ok).toBe(true);
+    expect(sent.some((m) => m.to === 's1' && m.event === 'room:kicked')).toBe(true);
+    expect(mgr.heldSeats(phone)).toEqual([]); // it is in that room now
+
+    // Leaving on purpose keeps the seat on autopilot, and the lobby still offers to go back.
+    mgr.leaveRoom(phone);
+    const lobby = sameAccount('s3');
+    expect(mgr.heldSeats(lobby)).toEqual([expect.objectContaining({ roomCode: res.roomCode, autoPilot: true, left: true, elsewhere: false })]);
+    expect(mgr.joinRoom(lobby, { roomCode: res.roomCode }).ok).toBe(true);
+    type Seat = { id: string; autoPilot: boolean; connected: boolean };
+    const me = (peek(mgr, res.roomCode).state as unknown as { players: Seat[] }).players.find((p) => p.id === res.playerId)!;
+    expect(me).toMatchObject({ connected: true, autoPilot: false });
+  });
+
+  it('stops the autopilot at once when the player comes back on their turn, with a fresh turn clock', () => {
+    vi.useFakeTimers();
+    try {
+      const { mgr } = setup();
+      const host = fakeSocket('s1');
+      const res = mgr.createRoom(host, {});
+      if (!res.ok) throw new Error(res.error);
+      mgr.addAI(host);
+      mgr.handleIntent(host, { type: 'START_GAME' });
+      type Seat = { id: string; token: string; autoPilot: boolean };
+      type Peek = { players: Seat[]; currentPlayerIndex: number; phase: string; turnEndsAt: number | null; turnNumber: number; settings: { turnTimeoutSec: number }; logs: Array<{ message: string }> };
+      const state = () => peek(mgr, res.roomCode).state as unknown as Peek;
+      const me = () => state().players.find((p) => p.id === res.playerId)!;
+      const myTurn = () => state().players[state().currentPlayerIndex].id === res.playerId;
+
+      mgr.handleDisconnect(host);
+      vi.advanceTimersByTime(state().settings.turnTimeoutSec * 1000 + 100);
+      expect(me().autoPilot).toBe(true);
+      // Let the autopilot's roll play out, so its next move for this seat is queued.
+      for (let i = 0; i < 60 && state().phase === 'MOVING'; i++) vi.advanceTimersByTime(50);
+      expect(myTurn()).toBe(true);
+      const before = { phase: state().phase, turnNumber: state().turnNumber, logs: state().logs.length };
+
+      const back = fakeSocket('s2', { id: 'acc-s1', displayName: '玩家s1' });
+      expect(mgr.reconnect(back, { roomCode: res.roomCode, playerToken: me().token }).ok).toBe(true);
+      expect(me().autoPilot).toBe(false);
+      expect(state().turnEndsAt).toBe(Date.now() + state().settings.turnTimeoutSec * 1000);
+      expect(state().logs.at(-1)?.message).toContain('接回了托管');
+
+      vi.advanceTimersByTime(5000);
+      // Nothing was played for them after they came back.
+      expect(myTurn()).toBe(true);
+      expect(state()).toMatchObject({ phase: before.phase, turnNumber: before.turnNumber });
+      expect(state().logs.length).toBe(before.logs + 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('closes a waiting room after 5 minutes without a connected human', () => {
     const { mgr, sent } = setup();
     const host = fakeSocket('s1');

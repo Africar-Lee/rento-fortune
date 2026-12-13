@@ -706,6 +706,47 @@ describe('trades, debt and game end', () => {
     expect(player(state, 'p2')).toMatchObject({ cash: 1650, getOutOfJailCards: 1 });
   });
 
+  it('keeps every round of a trade and writes the terms into the log', () => {
+    let state = setupStartedGame(2);
+    state.properties[idx('n1')] = { ownerId: 'p1', houses: 0, mortgaged: false };
+    state.properties[idx('e1')] = { ownerId: 'p2', houses: 0, mortgaged: false };
+    const e1 = MAP.byId.e1.name;
+    const n1 = MAP.byId.n1.name;
+
+    state = ok(
+      act(state, 'p1', {
+        type: 'PROPOSE_TRADE',
+        draft: { responderId: 'p2', offerCash: 100, offerProperties: [], offerJailCards: 0, requestCash: 0, requestProperties: [idx('e1')], requestJailCards: 0 },
+      })
+    );
+    expect(state.trade?.history).toEqual([]);
+    expect(state.logs.at(-1)?.message).toBe(`Alice 向 Player2 提议交易：给 $100，要 【${e1}】`);
+
+    state = ok(
+      act(state, 'p2', {
+        type: 'COUNTER_TRADE',
+        draft: { responderId: 'p1', offerCash: 0, offerProperties: [idx('e1')], offerJailCards: 0, requestCash: 300, requestProperties: [], requestJailCards: 0 },
+      })
+    );
+    state = ok(
+      act(state, 'p1', {
+        type: 'COUNTER_TRADE',
+        draft: { responderId: 'p2', offerCash: 150, offerProperties: [idx('n1')], offerJailCards: 0, requestCash: 0, requestProperties: [idx('e1')], requestJailCards: 0 },
+      })
+    );
+    expect(state.trade?.round).toBe(3);
+    expect(state.trade?.history).toEqual([
+      { round: 1, proposerId: 'p1', offerCash: 100, offerProperties: [], offerJailCards: 0, requestCash: 0, requestProperties: [idx('e1')], requestJailCards: 0 },
+      { round: 2, proposerId: 'p2', offerCash: 0, offerProperties: [idx('e1')], offerJailCards: 0, requestCash: 300, requestProperties: [], requestJailCards: 0 },
+    ]);
+    expect(state.logs.at(-2)?.message).toBe(`Player2 还价（第 2 轮）：给 【${e1}】，要 $300`);
+    expect(state.logs.at(-1)?.message).toBe(`Alice 还价（第 3 轮）：给 $150 + 【${n1}】，要 【${e1}】`);
+
+    state = ok(act(state, 'p2', { type: 'ACCEPT_TRADE' }));
+    expect(state.trade).toBeNull();
+    expect(state.logs.at(-1)?.message).toBe(`Player2 接受了 Alice 的报价，成交：Alice 给出 $150 + 【${n1}】，换来 【${e1}】`);
+  });
+
   it('ends the game when a debtor goes bankrupt to a creditor', () => {
     let state = setupStartedGame(2);
     state.properties[idx('e1')] = { ownerId: 'p2', houses: 5, mortgaged: false };

@@ -96,17 +96,23 @@ export interface AuctionState {
   startedByPlayerId: string;
 }
 
-export interface TradeOffer {
-  id: string;
+/** One round of a trade: what the proposer of that round gives and asks for. */
+export interface TradeTerms {
+  round: number;
   proposerId: string;
-  responderId: string;
   offerCash: number;
   offerProperties: number[];
   offerJailCards: number;
   requestCash: number;
   requestProperties: number[];
   requestJailCards: number;
-  round: number;
+}
+
+export interface TradeOffer extends TradeTerms {
+  id: string;
+  responderId: string;
+  /** Earlier rounds of this trade, oldest first; the current round is the offer itself. */
+  history: TradeTerms[];
   returnPhase: GamePhase;
   returnPendingAction: PendingActionType | null;
 }
@@ -181,6 +187,23 @@ export interface RoomListing {
   round: number;
   visibility: RoomVisibility;
   createdAt: number;
+}
+
+/**
+ * A seat the account holds in a room it is not connected to from this socket. The lobby offers
+ * to go back to it, which takes the seat over from any other connection of the account.
+ */
+export interface HeldSeat {
+  roomCode: string;
+  roomName: string;
+  phase: RoomListing['phase'];
+  round: number;
+  /** The seat is played by the autopilot right now. */
+  autoPilot: boolean;
+  /** Another connection of the account holds the seat (another tab or device, or a dead line not yet noticed). */
+  elsewhere: boolean;
+  /** The player left the room on purpose. */
+  left: boolean;
 }
 
 export type AccountRole = 'admin' | 'user';

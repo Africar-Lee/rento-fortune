@@ -5,7 +5,7 @@
  * A few intents are simulated locally so the hop animation and stickers can be checked.
  */
 import { useCallback, useEffect, useState } from 'react';
-import type { AccountInfo, ClientIntent, PublicRoomState, RoomListing } from '@rento/shared';
+import type { AccountInfo, ClientIntent, HeldSeat, PublicRoomState, RoomListing } from '@rento/shared';
 import type { CompiledMap } from '@rento/shared/map';
 import { GameScreen } from '../components/GameScreen';
 import { Lobby } from '../components/Lobby';
@@ -59,10 +59,16 @@ const FIXTURE_ROOMS: RoomListing[] = [
   { roomCode: 'M3ZP', name: '周五夜场', hostName: '大刘', mapName: '灯笼城', humans: 4, ai: 0, maxPlayers: 6, phase: 'PLAYING', round: 12, visibility: 'public', createdAt: 1 },
 ];
 
+/** The account still has a seat in the game in progress, played by the autopilot. */
+const FIXTURE_HELD: HeldSeat[] = [
+  { roomCode: 'M3ZP', roomName: '周五夜场', phase: 'PLAYING', round: 12, autoPilot: true, elsewhere: false, left: false },
+];
+
 /** Account props every Lobby fixture needs. */
 const LOBBY_ACCOUNT = {
   account: FIXTURE_ACCOUNT,
   roomList: FIXTURE_ROOMS,
+  heldSeats: FIXTURE_HELD,
   onLogout: () => undefined,
   onAccountChange: () => undefined,
 };

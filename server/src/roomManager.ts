@@ -16,6 +16,7 @@ import type {
   ChatMessage,
   ClientIntent,
   Player,
+  HeldSeat,
   RoomListing,
   RoomSettingsPatch,
   RoomState,
@@ -272,6 +273,42 @@ export class RoomManager {
   }
 
   /** The seat an account holds in a room, if any. */
+  /** Whether the game is waiting on this player right now (their turn, or a trade offer to answer). */
+  private actsNow(state: RoomState, playerId: string): boolean {
+    if (state.phase === 'TRADING') return state.trade?.responderId === playerId;
+    if (state.phase === 'AUCTION' || state.phase === 'MOVING') return false;
+    return state.players[state.currentPlayerIndex]?.id === playerId;
+  }
+
+  /**
+   * Seats this socket's account holds in rooms the socket is not in: in use by another tab or
+   * device (or a dead connection the server has not noticed yet), left on purpose, or empty.
+   * Joining the room takes the seat over (see joinRoom and attachSeat).
+   */
+  heldSeats(socket: Socket): HeldSeat[] {
+    const account = accountOf(socket);
+    if (!account) return [];
+    const here = this.socketIndex.get(socket.id);
+    const seats: HeldSeat[] = [];
+    for (const room of this.rooms.values()) {
+      const s = room.state;
+      if (here?.roomCode === s.roomCode) continue;
+      const player = this.seatOf(room, account.id);
+      if (!player || player.isAI) continue;
+      const host = s.players.find((p) => p.isHost) ?? s.players.find((p) => !p.isAI);
+      seats.push({
+        roomCode: s.roomCode,
+        roomName: s.settings.roomName || `${host?.name ?? '无名'} 的房间`,
+        phase: s.phase === 'WAITING' ? 'WAITING' : s.phase === 'GAME_OVER' ? 'GAME_OVER' : 'PLAYING',
+        round: s.round,
+        autoPilot: player.autoPilot,
+        elsewhere: room.sockets.has(player.id),
+        left: room.leftHumans.has(player.id),
+      });
+    }
+    return seats.sort((a, b) => Number(b.phase === 'PLAYING') - Number(a.phase === 'PLAYING'));
+  }
+
   private seatOf(room: ManagedRoom, accountId: string): Player | undefined {
     for (const [playerId, owner] of room.accounts) {
       if (owner === accountId) return room.state.players.find((p) => p.id === playerId);
@@ -293,11 +330,20 @@ export class RoomManager {
     }
     this.detachSocket(socket);
     const inGame = room.state.phase !== 'WAITING' && room.state.phase !== 'GAME_OVER';
-    if (inGame && !player.connected) {
-      room.state.logs.push({ id: genId('log'), timestamp: Date.now(), type: 'INFO', message: `${player.name} 重新连上了` });
+    const wasAutoPilot = player.autoPilot;
+    if (inGame && (!player.connected || wasAutoPilot)) {
+      const message = wasAutoPilot ? `${player.name} 回来了，接回了托管` : `${player.name} 重新连上了`;
+      room.state.logs.push({ id: genId('log'), timestamp: Date.now(), type: 'INFO', message });
     }
     player.connected = true;
     player.autoPilot = false;
+    if (inGame) {
+      // Back from autopilot on their own turn: a fresh turn clock, or the deadline the autopilot
+      // was working against would hand the seat straight back to it.
+      if (wasAutoPilot && this.actsNow(room.state, player.id)) refreshTurnTimer(room.state, Date.now());
+      // Drop the move the autopilot had already queued for this seat.
+      this.scheduleRoomProgression(room);
+    }
     room.leftHumans.delete(player.id);
     room.noHumanSince = undefined;
     room.state.lastActivityAt = Date.now();
@@ -882,6 +928,7 @@ export class RoomManager {
       const responder = state.players.find((p) => p.id === state.trade!.responderId);
       if (responder && (responder.isAI || responder.autoPilot)) {
         room.aiTimer = setTimeout(() => {
+          if (!this.isBotControlled(room, responder.id)) return;
           const intent = chooseAIIntent(room.state, room.map.compiled, responder.id);
           if (intent) this.executeIntent(room, responder.id, intent);
         }, 800);
@@ -901,6 +948,7 @@ export class RoomManager {
     const current = state.players[state.currentPlayerIndex];
     if (current && !current.bankrupt && (current.isAI || current.autoPilot)) {
       room.aiTimer = setTimeout(() => {
+        if (!this.isBotControlled(room, current.id)) return;
         const intent = this.autoIntent(room, current.id);
         if (intent) {
           this.executeIntent(room, current.id, intent);
@@ -931,6 +979,12 @@ export class RoomManager {
         }
       }, delay);
     }
+  }
+
+  /** A bot, or a human seat still on autopilot (checked again when a queued move fires). */
+  private isBotControlled(room: ManagedRoom, playerId: string): boolean {
+    const p = room.state.players.find((x) => x.id === playerId);
+    return Boolean(p && (p.isAI || p.autoPilot));
   }
 
   /**
