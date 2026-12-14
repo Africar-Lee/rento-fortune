@@ -154,6 +154,16 @@ describe('saving maps on the server', () => {
     expect((await t.call('POST', '/api/maps/harbor-new/restore', 'tuner', { version: created.body.version })).status).toBe(403);
     expect((await t.call('DELETE', '/api/maps/harbor-new', 'tuner')).status).toBe(403);
 
+    // Two maps may not share a name: not on creating, nor by renaming.
+    const twin = await t.call('PUT', '/api/maps/harbor-twin', 'tuner', { def: { ...fresh, id: 'harbor-twin', name: '新港二期' } });
+    expect(twin.status).toBe(400);
+    expect(twin.body.error).toContain('已经有叫「新港二期」的地图（harbor-new）');
+    expect((await t.call('PUT', '/api/maps/harbor-twin', 'tuner', { def: { ...fresh, id: 'harbor-twin', name: '新港三期' } })).status).toBe(200);
+    const latest = await t.info('harbor-new');
+    const rename = await t.call('PUT', '/api/maps/harbor-new', 'tuner', { def: { ...latest.def, name: '新港三期' }, baseVersion: latest.version });
+    expect(rename.status).toBe(400);
+    expect(t.maps.get('harbor-new')!.compiled.name).toBe('新港二期');
+
     // Players without the grant still cannot create.
     expect((await t.call('PUT', '/api/maps/harbor-x', 'player', { def: { ...fresh, id: 'harbor-x' } })).status).toBe(403);
   });

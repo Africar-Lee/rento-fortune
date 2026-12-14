@@ -78,6 +78,7 @@ export function ServerModal({
   const [conflict, setConflict] = useState<string | null>(null);
   const [historyFor, setHistoryFor] = useState<{ id: string; versions: MapVersionInfo[]; builtin: boolean } | null>(null);
   const [newId, setNewId] = useState('');
+  const [newName, setNewName] = useState('');
 
   // /api/maps answers with a bare array, so plain fetch rather than api().
   const refresh = useCallback(async () => {
@@ -95,6 +96,12 @@ export function ServerModal({
 
   const onServer = maps?.find((m) => m.id === def.id);
   const bound = binding?.id === def.id ? binding : null;
+  /** Another server map that already has this name (the lobby lists maps by name). */
+  const nameClash = (name: string, id: string) => maps?.find((m) => m.id !== id && m.name.trim() === name.trim());
+  const draftClash = nameClash(def.name, def.id);
+  const asName = newName.trim();
+  const asNameClash = asName ? nameClash(asName, newId) : undefined;
+  const asIdTaken = Boolean(newId && maps?.some((m) => m.id === newId));
   useEffect(() => {
     if (!newId && maps) {
       let candidate = def.id;
@@ -121,15 +128,15 @@ export function ServerModal({
     if (info) onOpen(coerceForEditor(info.def), { id, version: info.version }, info.def.name);
   };
 
-  /** Saves the draft under `id` (its own id, or a new one for "save as"). */
-  const save = async (id: string) => {
+  /** Saves the draft under `id`: its own id, or for "save as" a new id and a new name. */
+  const save = async (id: string, name?: string) => {
     setError(null);
     setConflict(null);
     if (!MAP_ID_PATTERN.test(id)) {
       setError('地图 id 只能用小写字母、数字和连字符');
       return;
     }
-    const target: MapDef = { ...def, id };
+    const target: MapDef = name ? { ...def, id, name } : { ...def, id };
     const baseVersion = binding?.id === id ? binding.version : undefined;
     const existing = maps?.find((m) => m.id === id);
     setBusy(true);
@@ -250,13 +257,29 @@ export function ServerModal({
               <Btn
                 tone="yellow"
                 size="sm"
-                disabled={busy || errorCount > 0 || (!bound && Boolean(onServer))}
+                disabled={busy || errorCount > 0 || (!bound && Boolean(onServer)) || Boolean(draftClash)}
                 title={errorCount > 0 ? '先把错误修好' : undefined}
                 onClick={() => void save(def.id)}
               >
                 {bound ? '保存到服务器' : '在服务器上新建'}
               </Btn>
-              <span className="ml-2 text-xs font-black">另存为新地图，id</span>
+              {draftClash && (
+                <span className="text-xs font-black text-brand-red">
+                  「{draftClash.name}」（{draftClash.id}）已经用了这个名字：先在「规则」里改名，或在下面另存为新名字
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 border-t-2 border-ink/15 pt-2">
+              <span className="text-xs font-black">另存为新地图，名字</span>
+              <input
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                maxLength={16}
+                placeholder={`和「${def.name || '未命名'}」不同`}
+                className="w-44 border-3 border-ink bg-paper px-2 py-1 text-sm font-bold"
+                aria-label="新地图名字"
+              />
+              <span className="text-xs font-black">id</span>
               <input
                 value={newId}
                 onChange={(e) => setNewId(e.target.value.trim())}
@@ -265,12 +288,17 @@ export function ServerModal({
               />
               <Btn
                 size="sm"
-                disabled={busy || errorCount > 0 || !newId || maps?.some((m) => m.id === newId)}
-                title={maps?.some((m) => m.id === newId) ? '这个 id 已被占用' : undefined}
-                onClick={() => void save(newId)}
+                disabled={busy || errorCount > 0 || !asName || Boolean(asNameClash) || !newId || asIdTaken}
+                title={!asName ? '先给新地图起个名字' : undefined}
+                onClick={() => void save(newId, asName)}
               >
                 另存为
               </Btn>
+              {(asNameClash || asIdTaken) && (
+                <span className="text-xs font-black text-brand-red">
+                  {asNameClash ? `「${asNameClash.name}」（${asNameClash.id}）已经用了这个名字` : '这个 id 已被占用'}
+                </span>
+              )}
             </div>
             {errorCount > 0 && <div className="text-xs font-black text-brand-red">地图还有 {errorCount} 个错误，修好才能保存。</div>}
           </section>

@@ -107,6 +107,11 @@ export function registerMapRoutes(
       if (next.version === current.version) return { ok: true, ...info(current), unchanged: true };
     }
 
+    // The lobby lists maps by name, so two maps may not share one.
+    const name = next.compiled.name.trim();
+    const clash = maps.summaries().find((m) => m.id !== id && m.name.trim() === name);
+    if (clash) return fail(reply, 400, `服务器上已经有叫「${name}」的地图（${clash.id}），换个名字再保存`);
+
     const note = !current ? '新建' : numbersOnly ? '调整数值' : '保存';
     const saved = store.save(next, who.account.displayName, note, maps);
     announce(id, who.account.displayName, current ? '更新了' : '新建了');
