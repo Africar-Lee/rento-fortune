@@ -226,7 +226,7 @@ export default function AdminApp({ account, onLogout }: { account: AccountInfo; 
                             {u.role !== 'admin' && (
                               <Btn
                                 size="sm"
-                                title="地图策划：可以在地图编辑器里新建地图并保存到服务器，服务器上新建的地图随便改；内置地图只能改地价、租金、规则和卡牌金额"
+                                title="地图策划：可以在地图编辑器里新建地图并保存到服务器，服务器上新建的地图随便改、随便删；内置地图只能改地价、租金、规则和卡牌金额"
                                 onClick={() =>
                                   void act(
                                     `/api/admin/users/${u.id}/map-tuner`,

@@ -49,7 +49,7 @@ function when(ts: number): string {
 
 /**
  * Open maps from the server and save the draft back. Admins may save anything; map designers may
- * create maps and change anything in maps made on the server, but only the numbers of built-in
+ * create, change and delete any map made on the server, but only change the numbers of built-in
  * maps. Saving reaches rooms that have not started; games in progress keep the version they
  * started with.
  */
@@ -186,7 +186,7 @@ export function ServerModal({
     else setError(res.error);
   };
 
-  const adminCall = async (path: string, opts: { method?: string; body?: unknown }, done: string) => {
+  const serverCall = async (path: string, opts: { method?: string; body?: unknown }, done: string) => {
     setBusy(true);
     setError(null);
     const res = await api(path, opts);
@@ -221,7 +221,7 @@ export function ServerModal({
             </>
           ) : access === 'tune' ? (
             <>
-              <b>{account.displayName}</b> · 地图策划：可以新建地图，服务器上新建的地图随便改；内置地图只能改地价、租金、规则和卡牌金额，想改结构就另存为新地图。
+              <b>{account.displayName}</b> · 地图策划：可以新建地图，服务器上新建的地图随便改、随便删；内置地图只能改地价、租金、规则和卡牌金额，想改结构就另存为新地图。
             </>
           ) : (
             <>
@@ -334,20 +334,20 @@ export function ServerModal({
                         size="sm"
                         disabled={busy}
                         onClick={() =>
-                          void adminCall(`/api/maps/${m.id}/restore`, { body: { version: 'builtin' } }, `「${m.name}」已恢复为内置原版`)
+                          void serverCall(`/api/maps/${m.id}/restore`, { body: { version: 'builtin' } }, `「${m.name}」已恢复为内置原版`)
                         }
                       >
                         恢复原版
                       </Btn>
                     )}
-                    {access === 'full' && origin === 'new' && (
+                    {access && origin === 'new' && (
                       <Btn
                         size="sm"
                         tone="red"
                         disabled={busy}
                         onClick={() => {
                           if (window.confirm(`从服务器删除「${m.name}」？等待中的房间会换回默认地图。`)) {
-                            void adminCall(`/api/maps/${m.id}`, { method: 'DELETE' }, `已删除「${m.name}」`);
+                            void serverCall(`/api/maps/${m.id}`, { method: 'DELETE' }, `已删除「${m.name}」`);
                           }
                         }}
                       >
@@ -372,7 +372,7 @@ export function ServerModal({
                             className="ml-auto"
                             disabled={busy}
                             onClick={() =>
-                              void adminCall(`/api/maps/${m.id}/restore`, { body: { version: v.version } }, `「${m.name}」已恢复到 ${when(v.savedAt)} 的版本`)
+                              void serverCall(`/api/maps/${m.id}/restore`, { body: { version: v.version } }, `「${m.name}」已恢复到 ${when(v.savedAt)} 的版本`)
                             }
                           >
                             恢复这个版本

@@ -1,7 +1,7 @@
 /**
  * Server maps over HTTP (/api/maps/*): anyone may read them; admins may save, create, restore
- * and delete; map designers may create maps and change anything in maps made on the server,
- * but only the numbers of built-in maps.
+ * and delete; map designers may create, change and delete any map made on the server, but only
+ * change the numbers of built-in maps.
  *
  * A save names the version it was made from (baseVersion); if someone saved in between, it is
  * refused with 409 so nobody overwrites another person's work unawares. Every save reaches the
@@ -149,9 +149,9 @@ export function registerMapRoutes(
     return { ok: true, ...info(saved) };
   });
 
-  /** Admins: delete a map made on the server (built-in maps can only be restored, not deleted). */
+  /** Admins and map designers: delete a map made on the server (built-in maps can only be restored, not deleted). */
   fastify.delete<{ Params: { id: string } }>('/api/maps/:id', async (req, reply) => {
-    const who = requireAccess(req, reply, 'full');
+    const who = requireAccess(req, reply, 'tune');
     if (!who) return reply;
     const id = req.params.id;
     const current = maps.get(id);
