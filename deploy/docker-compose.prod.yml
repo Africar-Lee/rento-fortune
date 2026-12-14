@@ -9,7 +9,11 @@ services:
       - "3001:3001"
     environment:
       - NODE_ENV=production
+      - HALL_SSO_KEY=${HALL_SSO_KEY:-}
       - PORT=3001
+      - OPEN_GAMES=${OPEN_GAMES-rento,holdem}
+      - RENTO_PUBLIC_PORT=${RENTO_PUBLIC_PORT:-3001}
+      - HOLDEM_PUBLIC_PORT=${HOLDEM_PUBLIC_PORT:-3000}
       - HOST=0.0.0.0
       - DATA_DIR=/app/data
       # From deploy/.env, which CI writes from the repo secrets of the same names.

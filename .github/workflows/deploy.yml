@@ -124,6 +124,11 @@ jobs:
             "${DEPLOY_USER}@${DEPLOY_HOST}" '
             set -e
             cd /opt/rento-fortune
+            # Optional shared key outside both deployment trees. No secret in the build.
+            if [ -r /opt/game-hall.key ]; then
+              HALL_SSO_KEY=$(cat /opt/game-hall.key)
+              export HALL_SSO_KEY
+            fi
             docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml up -d --build --force-recreate
             docker image prune -f >/dev/null 2>&1 || true
             for i in $(seq 1 15); do

@@ -1,3 +1,4 @@
+import { registerHall } from './hall.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -85,6 +86,8 @@ async function bootstrap() {
   io.use(socketAuthMiddleware(accounts));
   registerAuthRoutes(fastify, { store: accounts, rooms: roomManager, io });
   registerMapRoutes(fastify, { maps, store: mapStore, accounts, rooms: roomManager, io });
+
+  registerHall(fastify, accounts, PORT);
 
   fastify.get('/healthz', async () => {
     const mem = process.memoryUsage();
