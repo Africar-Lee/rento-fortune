@@ -1,19 +1,30 @@
-name: Auto Deploy to Server
+name: Build and deploy by node
 
 on:
   push:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      node:
+        description: 'Target node ID, blank for all configured nodes'
+        type: string
+        required: false
+
+permissions:
+  contents: read
 
 concurrency:
   group: deploy-rento-production
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  test-build-deploy:
+  build:
+    if: github.ref == 'refs/heads/main'
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       # Pushes the built client files to the `cdn` branch, which jsDelivr serves.
       contents: write
@@ -27,6 +38,16 @@ jobs:
         with:
           node-version: "22"
           cache: "npm"
+
+      - name: Validate and select nodes
+        id: plan
+        env:
+          DEPLOY_NODES: ${{ vars.DEPLOY_NODES }}
+          HAS_NODE2: ${{ secrets.NODE2_DEPLOY != '' }}
+          TARGET_NODE: ${{ inputs.node }}
+        run: |
+          node --test .github/ci/plan.test.mjs
+          node .github/ci/plan.mjs rento >> "$GITHUB_OUTPUT"
 
       - name: Install dependencies
         run: npm ci
@@ -73,72 +94,54 @@ jobs:
             curl -fsS -o /dev/null --max-time 60 "${BASE}${f}" || echo "::warning::jsDelivr warm-up failed for ${f}"
           done
 
-      - name: Stage deployment directory
+      - name: Package once without node credentials
+        run: bash .github/ci/package.sh "$GITHUB_SHA"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rento-production
+          path: bundle.tar.gz
+          retention-days: 2
+          compression-level: 0
+          if-no-files-found: error
+
+  deploy:
+    needs: build
+    name: Deploy rento / ${{ matrix.id }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
+    env:
+      NODE_ID: ${{ matrix.id }}
+      ROLES: ${{ matrix.games }}
+      REVISION: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: rento-production
+      - name: Connect to selected node
+        env:
+          DEPLOY_HOST: ${{ matrix.id == 'primary' && secrets.DEPLOY_HOST || '' }}
+          DEPLOY_USER: ${{ matrix.id == 'primary' && secrets.DEPLOY_USER || '' }}
+          DEPLOY_SSH_KEY: ${{ matrix.id == 'primary' && secrets.DEPLOY_SSH_KEY || '' }}
+          HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
+          NODE_CONFIG: ${{ secrets[matrix.config] }}
+        run: bash .github/ci/ssh.sh
+      - name: Configure original admin only on primary
+        if: matrix.id == 'primary'
         env:
           RENTO_ADMIN_USERNAME: ${{ secrets.RENTO_ADMIN_USERNAME }}
           RENTO_ADMIN_PASSWORD: ${{ secrets.RENTO_ADMIN_PASSWORD }}
         run: |
-          rm -rf prod-stage
-          mkdir -p prod-stage/shared prod-stage/server prod-stage/client prod-stage/maps
-          printf '{"name":"rento-fortune","private":true,"type":"module","workspaces":["shared","server"]}\n' > prod-stage/package.json
-          cp shared/package.json prod-stage/shared/
-          cp -r shared/dist prod-stage/shared/
-          cp server/package.json prod-stage/server/
-          cp -r server/dist prod-stage/server/
-          cp -r client/dist prod-stage/client/
-          cp maps/*.map.json maps/map.schema.json prod-stage/maps/
-          cp -r deploy prod-stage/
-          # Admin account for the server (repo Settings → Secrets → Actions). Single-quoted so
-          # Compose takes the values literally; the password must not contain a single quote.
-          printf "RENTO_ADMIN_USERNAME='%s'\nRENTO_ADMIN_PASSWORD='%s'\n" "$RENTO_ADMIN_USERNAME" "$RENTO_ADMIN_PASSWORD" > prod-stage/deploy/.env
-          chmod 600 prod-stage/deploy/.env
-
-      - name: Setup SSH key
-        env:
-          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          printf "RENTO_ADMIN_USERNAME='%s'\nRENTO_ADMIN_PASSWORD='%s'\n" "$RENTO_ADMIN_USERNAME" "$RENTO_ADMIN_PASSWORD" |
+            ssh game-target 'set -e; umask 077; mkdir -p /opt/rento-fortune/deploy; cd /opt/rento-fortune/deploy; cat > .env.new; mv .env.new .env'
+      - name: Deploy and verify revision, health and game endpoints
         run: |
-          mkdir -p ~/.ssh
-          printf '%s\n' "$DEPLOY_SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          ssh-keygen -y -f ~/.ssh/deploy_key >/dev/null
-          ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
-
-      - name: Sync bundle to server via checksum rsync
-        env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-        run: |
-          ssh -i ~/.ssh/deploy_key -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
-            "${DEPLOY_USER}@${DEPLOY_HOST}" "mkdir -p /opt/rento-fortune"
-          rsync -rlzc --delete --partial --timeout=90 --stats \
-            -e "ssh -i ~/.ssh/deploy_key -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3" \
-            prod-stage/ "${DEPLOY_USER}@${DEPLOY_HOST}:/opt/rento-fortune/"
-
-      - name: Deploy & verify container
-        env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-        run: |
-          ssh -i ~/.ssh/deploy_key -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
-            "${DEPLOY_USER}@${DEPLOY_HOST}" '
-            set -e
-            cd /opt/rento-fortune
-            # Optional shared key outside both deployment trees. No secret in the build.
-            if [ -r /opt/game-hall.key ]; then
-              HALL_SSO_KEY=$(cat /opt/game-hall.key)
-              export HALL_SSO_KEY
-            fi
-            docker compose --env-file deploy/.env -f deploy/docker-compose.prod.yml up -d --build --force-recreate
-            docker image prune -f >/dev/null 2>&1 || true
-            for i in $(seq 1 15); do
-              # HTTPS once the self-signed certificate is installed (deploy/HTTPS-SELF-SIGNED.md), HTTP before.
-              if curl -fsSk https://127.0.0.1:3001/healthz 2>/dev/null || curl -fsS http://127.0.0.1:3001/healthz 2>/dev/null; then
-                echo
-                exit 0
-              fi
-              sleep 1
-            done
-            docker logs --tail 50 rento-fortune || true
-            exit 1
-          '
+          bash .github/ci/push.sh rento
+          echo "Verified $NODE_ID · $ROLES · $REVISION" >> "$GITHUB_STEP_SUMMARY"
