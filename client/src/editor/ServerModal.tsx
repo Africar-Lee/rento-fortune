@@ -48,9 +48,10 @@ function when(ts: number): string {
 }
 
 /**
- * Open maps from the server and save the draft back. Admins may save anything; map tuners only
- * new numbers for an existing map. Saving reaches rooms that have not started; games in
- * progress keep the version they started with.
+ * Open maps from the server and save the draft back. Admins may save anything; map designers may
+ * create maps and change anything in maps made on the server, but only the numbers of built-in
+ * maps. Saving reaches rooms that have not started; games in progress keep the version they
+ * started with.
  */
 export function ServerModal({
   def,
@@ -130,10 +131,12 @@ export function ServerModal({
     }
     const target: MapDef = { ...def, id };
     const baseVersion = binding?.id === id ? binding.version : undefined;
+    const existing = maps?.find((m) => m.id === id);
     setBusy(true);
     try {
-      if (access === 'tune') {
-        // Check before sending, to say exactly what is not allowed. The server checks again.
+      if (access === 'tune' && existing && (existing.origin ?? 'builtin') !== 'new') {
+        // A built-in map: designers may change its numbers only. Check before sending, to say
+        // exactly what is not allowed. The server checks again.
         const cur = await fetchInfo(id);
         if (!cur) return;
         if (cur.version !== baseVersion) {
@@ -142,7 +145,7 @@ export function ServerModal({
         }
         const change = structuralChange(cur.def, target);
         if (change) {
-          setError(`调参只能改数值（地价、租金、规则、卡牌金额），这次改动里${change}变了。`);
+          setError(`内置地图只能改数值（地价、租金、规则、卡牌金额），这次改动里${change}变了。要改结构，可以在下面另存为新地图。`);
           return;
         }
       }
@@ -200,7 +203,7 @@ export function ServerModal({
             '正在确认登录状态'
           ) : account === null ? (
             <>
-              没有登录：可以打开服务器上的地图，但只有管理员和获得「地图调参」授权的人能保存。{' '}
+              没有登录：可以打开服务器上的地图，但只有管理员和获得「地图策划」授权的人能保存。{' '}
               <a href="/" className="underline">
                 去登录
               </a>
@@ -211,11 +214,11 @@ export function ServerModal({
             </>
           ) : access === 'tune' ? (
             <>
-              <b>{account.displayName}</b> · 地图调参：可以改服务器地图的地价、租金、规则和卡牌金额，不能改格子、路线和名称。
+              <b>{account.displayName}</b> · 地图策划：可以新建地图，服务器上新建的地图随便改；内置地图只能改地价、租金、规则和卡牌金额，想改结构就另存为新地图。
             </>
           ) : (
             <>
-              <b>{account.displayName}</b> · 普通玩家：可以打开，不能保存。需要管理员授权「地图调参」。
+              <b>{account.displayName}</b> · 普通玩家：可以打开，不能保存。需要管理员授权「地图策划」。
             </>
           )}
         </div>
@@ -241,39 +244,33 @@ export function ServerModal({
                 ? `从服务器打开的版本 ${bound.version}。保存后等待中的房间立即换成新版本；正在进行的对局继续用开局时的版本。`
                 : onServer
                 ? `服务器上已有 id 为 ${def.id} 的「${onServer.name}」，但草稿不是从它打开的：要改它，先在下面「打开」。`
-                : access === 'full'
-                ? '服务器上还没有这张地图：保存就是新建。'
-                : '服务器上没有这张地图；调参只能改服务器上已有的地图。'}
+                : '服务器上还没有这张地图：保存就是新建。'}
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <Btn
                 tone="yellow"
                 size="sm"
-                disabled={busy || errorCount > 0 || (!bound && (Boolean(onServer) || access !== 'full'))}
+                disabled={busy || errorCount > 0 || (!bound && Boolean(onServer))}
                 title={errorCount > 0 ? '先把错误修好' : undefined}
                 onClick={() => void save(def.id)}
               >
-                {bound || access === 'tune' ? '保存到服务器' : '在服务器上新建'}
+                {bound ? '保存到服务器' : '在服务器上新建'}
               </Btn>
-              {access === 'full' && (
-                <>
-                  <span className="ml-2 text-xs font-black">另存为新地图，id</span>
-                  <input
-                    value={newId}
-                    onChange={(e) => setNewId(e.target.value.trim())}
-                    className="w-40 border-3 border-ink bg-paper px-2 py-1 font-mono text-sm font-bold"
-                    aria-label="新地图 id"
-                  />
-                  <Btn
-                    size="sm"
-                    disabled={busy || errorCount > 0 || !newId || maps?.some((m) => m.id === newId)}
-                    title={maps?.some((m) => m.id === newId) ? '这个 id 已被占用' : undefined}
-                    onClick={() => void save(newId)}
-                  >
-                    另存为
-                  </Btn>
-                </>
-              )}
+              <span className="ml-2 text-xs font-black">另存为新地图，id</span>
+              <input
+                value={newId}
+                onChange={(e) => setNewId(e.target.value.trim())}
+                className="w-40 border-3 border-ink bg-paper px-2 py-1 font-mono text-sm font-bold"
+                aria-label="新地图 id"
+              />
+              <Btn
+                size="sm"
+                disabled={busy || errorCount > 0 || !newId || maps?.some((m) => m.id === newId)}
+                title={maps?.some((m) => m.id === newId) ? '这个 id 已被占用' : undefined}
+                onClick={() => void save(newId)}
+              >
+                另存为
+              </Btn>
             </div>
             {errorCount > 0 && <div className="text-xs font-black text-brand-red">地图还有 {errorCount} 个错误，修好才能保存。</div>}
           </section>
